@@ -1,6 +1,7 @@
 import "server-only";
 import { requireAdmin } from "./auth";
 import { sql } from "./db";
+import { packagingFigures } from "./packaging";
 import type { Sheet } from "./xlsx";
 
 /*
@@ -17,7 +18,7 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
   const from = `${year}-01-01`;
   const to = `${year}-12-31`;
 
-  const [sales, payments, invoices, purchases, expenses, payroll, movements, counts, adjustments, products, customers] = await Promise.all([
+  const [sales, payments, invoices, purchases, expenses, payroll, movements, counts, adjustments, products, customers, packReceipts, packCounts] = await Promise.all([
     sql`
       select s.date, s.order_no, ro.order_no as return_of, c.name as customer, s.channel, p.sku, p.name as product, s.variant,
              s.qty, s.unit, s.unit_price, s.discount_pct, s.qty * s.unit_price * (1 - s.discount_pct / 100) as total,
@@ -65,6 +66,19 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
                         - coalesce((select sum(amount) from sale_payments where order_no = s.order_no), 0), 0) as owed
                from sales s where s.customer_id = c.id and not s.paid group by s.order_no) o), 0) as owed
       from customers c order by c.name`,
+    sql`
+      select r.date, i.name as item, r.qty, i.unit, r.unit_cost, r.qty * r.unit_cost as total, r.supplier, r.notes
+      from packaging_receipts r join packaging_items i on i.id = r.item_id
+      where r.date between ${from} and ${to} order by r.date, r.id`,
+    sql`
+      select to_char(c.month, 'YYYY-MM') as month, i.name as item, i.unit, c.opening_qty, coalesce(c.opening_cost, i.unit_cost) as opening_cost,
+             coalesce(r.q, 0) as received, coalesce(r.v, 0) as received_value, c.closing_qty
+      from packaging_counts c join packaging_items i on i.id = c.item_id
+      left join lateral (
+        select sum(qty) as q, sum(qty * unit_cost) as v from packaging_receipts
+        where item_id = c.item_id and date >= c.month and date < c.month + interval '1 month'
+      ) r on true
+      where c.month between ${from} and ${to} order by c.month, i.name`,
   ]);
 
   return [
@@ -129,6 +143,23 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
       rows: products.map((r) => [r.sku, r.name, r.category, r.unit, m(r.unit_cost), m(r.price), r.active, r.stock, m(Math.max(r.stock, 0) * r.unit_cost)]),
     },
     {
+      name: "Emballage - livraisons",
+      columns: ["Date", "Article", "Qté", "Unité", "Coût unit.", "Total", "Fournisseur", "Notes"],
+      rows: packReceipts.map((r) => [d(r.date), r.item, r.qty, r.unit, m(r.unit_cost), m(r.total), r.supplier, r.notes]),
+    },
+    {
+      name: "Emballage - inventaire",
+      columns: ["Mois", "Article", "Unité", "Stock initial", "Livraisons", "Stock final", "Consommé", "Coût moyen (CMUP)", "Valeur consommée", "Valeur stock final"],
+      rows: packCounts.map((r) => {
+        const f = packagingFigures(
+          { unit_cost: r.opening_cost, opening_cost: r.opening_cost, prev_avg: null, received_qty: r.received, received_value: r.received_value },
+          r.opening_qty,
+          r.closing_qty,
+        );
+        return [r.month, r.item, r.unit, r.opening_qty, r.received, r.closing_qty, f.used, m(f.avg), m(f.usedValue), m(f.closingValue)];
+      }),
+    },
+    {
       name: "Clients",
       columns: ["Nom", "Téléphone", "Ville", "Type", "ICE", "Adresse", "Notes", "Total dépensé", "Doit"],
       rows: customers.map((r) => [r.name, r.phone, r.city, r.type, r.ice, r.address, r.notes, m(r.spent), m(r.owed)]),
@@ -140,7 +171,7 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
 export const backupTables = [
   "users", "lists", "settings", "products", "product_variants", "customers", "employees",
   "orders", "order_lines", "sales", "sale_payments", "invoices",
-  "purchases", "purchase_lines", "expenses", "charges", "payroll", "cash_movements", "cash_counts", "stock_controls", "stock_adjustments", "stock_control_lines",
+  "purchases", "purchase_lines", "expenses", "charges", "packaging_items", "packaging_receipts", "packaging_counts", "payroll", "cash_movements", "cash_counts", "stock_controls", "stock_adjustments", "stock_control_lines",
   "catalog_packs", "catalog_variants", "catalog_images",
 ] as const;
 export const backupSequences = ["order_seq", "prep_order_seq", "return_seq"] as const;

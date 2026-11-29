@@ -5,7 +5,8 @@ import { addDays, combineBilans, daysBetween } from "@/lib/gestion/bilan";
 import { dateLabel, dayLabel, mad, monthOf, monthRange, pct, qty, shiftMonth, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getBilanHistory, getBilanLines, getBilanPeriods, getPeriodCharges } from "@/lib/gestion/queries";
+import { packagingBetween } from "@/lib/gestion/packaging";
+import { getBilanHistory, getBilanLines, getBilanPeriods, getPackagingMonths, getPeriodCharges } from "@/lib/gestion/queries";
 import { Empty, Field, PageHeader, Section, Stat } from "../../_components/ui";
 import { BreakEvenChart, HBars, Meter, PeriodColumns, Waterfall } from "./charts";
 
@@ -18,8 +19,8 @@ const signedPct = (n: number) => `${n >= 0 ? "+" : ""}${(n * 100).toFixed(1)}%`;
 
 /**
  * The owner's dashboard, built on the period reports (Bilan de période):
- * what the counts say went out, against the expenses and payroll dated in
- * the same range — not on the till or the sales typed in. Any range can be
+ * what the counts say went out, less the packaging used with it (monthly
+ * packaging inventory), against the expenses and payroll dated in the same range — not on the till or the sales typed in. Any range can be
  * picked; the saved bilans that fall in it are combined (see lib/gestion/bilan).
  */
 export default async function DashboardPage({ searchParams }: PageProps<"/gestion/admin">) {
@@ -51,11 +52,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
   const prevTo = addDays(from, -1);
   const prevFrom = addDays(from, -days);
 
-  const [lines, charges, prevCharges, history] = await Promise.all([
+  const [lines, charges, prevCharges, history, packagingMonths] = await Promise.all([
     getBilanLines(prevFrom, to),
     getPeriodCharges(from, to),
     getPeriodCharges(prevFrom, prevTo),
     getBilanHistory(24),
+    getPackagingMonths(),
   ]);
 
   /* ── the numbers ─────────────────────────────────────────────── */
@@ -63,9 +65,14 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
   const c = combineBilans(lines, from, to);
   const p = combineBilans(lines, prevFrom, prevTo);
 
+  // Packaging goes out with the sales: a variable cost, like the goods themselves.
+  const pack = packagingBetween(packagingMonths, from, to);
+  const packaging = pack.amount;
+  const packagingOf = (f: string, tt: string) => packagingBetween(packagingMonths, f, tt).amount;
+
   const revenue = c.revenue;
   const cogs = c.cogs;
-  const margin = revenue - cogs;
+  const margin = revenue - cogs - packaging;
   const rate = revenue > 0 ? margin / revenue : 0;
   const expenses = charges.byExpense.reduce((s, r) => s + r.amount, 0);
   const fixed = expenses + charges.payroll;
@@ -84,7 +91,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
 
   // Deltas against the same number of days just before, only when bilans
   // cover that stretch about as well as this one (else the % means nothing).
-  const prev = p.covered > 0 && p.covered / days >= c.covered / days - 0.1 ? { revenue: p.revenue, net: p.revenue - p.cogs - prevCharges.byExpense.reduce((s, r) => s + r.amount, 0) - prevCharges.payroll } : null;
+  const prev = p.covered > 0 && p.covered / days >= c.covered / days - 0.1 ? { revenue: p.revenue, net: p.revenue - p.cogs - packagingOf(prevFrom, prevTo) - prevCharges.byExpense.reduce((s, r) => s + r.amount, 0) - prevCharges.payroll } : null;
   const delta = (now: number, before: number | null | undefined) =>
     before == null || before === 0 ? undefined : fill(t.bilan.vsPrev, { delta: signedPct((now - before) / Math.abs(before)), n: days });
 
@@ -93,13 +100,17 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
   const trend = history.slice(-8).map((h) => ({
     label: periodLabel(h.from, h.to),
     revenue: h.revenue,
-    net: h.revenue - h.cogs - h.expenses - h.payroll,
+    net: h.revenue - h.cogs - packagingOf(h.from, h.to) - h.expenses - h.payroll,
     current: usedKeys.has(`${h.from}_${h.to}`),
   }));
 
   const counted = [...c.products].sort((a, b) => b.margin - a.margin);
   const productBars = counted.map((r) => ({ label: r.name, value: r.margin, note: `${qty(r.out)} ${r.unit}` })).slice(0, 12);
-  const chargeBars = [...charges.byExpense.map((r) => ({ label: r.label, value: r.amount })), ...(charges.payroll ? [{ label: t.bilan.payrollLabel, value: charges.payroll }] : [])].sort(
+  const chargeBars = [
+    ...charges.byExpense.map((r) => ({ label: r.label, value: r.amount })),
+    ...(charges.payroll ? [{ label: t.bilan.payrollLabel, value: charges.payroll }] : []),
+    ...(packaging ? [{ label: t.bilan.packagingLabel, value: packaging }] : []),
+  ].sort(
     (a, b) => b.value - a.value,
   );
 
@@ -173,7 +184,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
       {/* Headline figures. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={`${t.bilan.kpiRevenue} (${t.cur})`} value={mad(revenue)} note={delta(revenue, prev?.revenue)} />
-        <Stat label={`${t.bilan.kpiMargin} (${t.cur})`} value={mad(margin)} note={fill(t.bilan.kpiMarginNote, { pct: revenue ? pct(rate) : "—" })} />
+        <Stat label={`${t.bilan.kpiMargin} (${t.cur})`} value={mad(margin)} note={fill(packaging ? t.bilan.kpiMarginPackNote : t.bilan.kpiMarginNote, { pct: revenue ? pct(rate) : "—" })} />
         <Stat
           label={`${t.bilan.kpiFixed} (${t.cur})`}
           value={mad(fixed)}
@@ -248,6 +259,15 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
             value={leverage != null ? `${leverage.toFixed(2)}×` : "—"}
             note={leverage != null ? fill(t.bilan.kpiLeverageNote, { pct: `${leverage.toFixed(1)}%` }) : undefined}
           />
+          <Stat
+            label={`${t.bilan.kpiPackaging} (${t.cur})`}
+            value={mad(packaging)}
+            note={
+              <Link href="/gestion/admin/packaging" className="underline underline-offset-4">
+                {pack.covered ? fill(t.bilan.kpiPackagingNote, { pct: revenue ? pct(packaging / revenue) : "—", covered: pack.covered, days }) : t.bilan.kpiPackagingNone}
+              </Link>
+            }
+          />
           <Stat label={`${t.bilan.kpiLosses} (${t.cur})`} value={mad(charges.losses)} tone={charges.losses > 0 ? "bad" : undefined} note={t.bilan.kpiLossesNote} />
         </div>
       </Section>
@@ -260,6 +280,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
               steps={[
                 { label: t.bilan.wfRevenue, value: revenue, kind: "total" },
                 { label: t.bilan.wfCogs, value: -cogs, kind: "delta" },
+                ...(packaging ? [{ label: t.bilan.wfPackaging, value: -packaging, kind: "delta" as const }] : []),
                 { label: t.bilan.wfMargin, value: margin, kind: "total" },
                 { label: t.bilan.wfExpenses, value: -expenses, kind: "delta" },
                 { label: t.bilan.wfPayroll, value: -charges.payroll, kind: "delta" },
@@ -326,7 +347,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
                   <td />
                   <td />
                   <td className="num">{mad(revenue)}</td>
-                  <td className="num">{mad(margin)}</td>
+                  <td className="num">{mad(revenue - cogs)}</td>
                   <td />
                 </tr>
               </tfoot>

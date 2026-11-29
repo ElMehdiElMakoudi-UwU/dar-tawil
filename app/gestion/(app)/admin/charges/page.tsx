@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { requireAdmin } from "@/lib/gestion/auth";
 import { chargePeriods, chargeTotals, monthlyAmount, type Charge, type ChargeKind } from "@/lib/gestion/charges";
-import { mad, pct } from "@/lib/gestion/format";
+import { mad, monthLabel, monthRange, pct } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
-import { getT } from "@/lib/gestion/lang";
-import { getCharges, getStaffMonthly } from "@/lib/gestion/queries";
+import { getLang, getT } from "@/lib/gestion/lang";
+import { getCharges, getPackagingMonths, getSalesRevenue, getStaffMonthly } from "@/lib/gestion/queries";
 import { deleteCharge, saveCharge } from "../../../actions";
 import { ActionButton, ActionForm, Submit } from "../../../_components/forms";
 import { Empty, Field, PageHeader, Section, Select, Stat } from "../../../_components/ui";
@@ -21,7 +22,10 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function ChargesPage() {
   await requireAdmin();
-  const [charges, staff, t] = await Promise.all([getCharges(), getStaffMonthly(), getT()]);
+  const [charges, staff, packagingMonths, lang, t] = await Promise.all([getCharges(), getStaffMonthly(), getPackagingMonths(), getLang(), getT()]);
+  // The latest month whose packaging was counted at both ends: what it really cost, as a share of sales.
+  const lastPack = packagingMonths[packagingMonths.length - 1];
+  const packRevenue = lastPack ? await getSalesRevenue(monthRange(lastPack.month).from, monthRange(lastPack.month).to) : 0;
   const totals = chargeTotals(charges);
   const fixed = charges.filter((c) => c.kind === "fixed");
   const variable = charges.filter((c) => c.kind === "variable");
@@ -60,16 +64,43 @@ export default async function ChargesPage() {
         list={variable}
         empty={t.charges.emptyVariable}
         add={t.charges.addVariable}
+        extra={
+          lastPack && packRevenue > 0 ? (
+            <p className="g-panel mb-3 max-w-3xl text-sm">
+              {fill(t.charges.packagingMeasured, { month: monthLabel(lastPack.month, lang), pct: pct(lastPack.used / packRevenue) })}{" "}
+              <Link href={`/gestion/admin/packaging?month=${lastPack.month}`} className="underline underline-offset-4">
+                {t.charges.packagingLink}
+              </Link>
+            </p>
+          ) : null
+        }
       />
     </>
   );
 }
 
-async function ChargeList({ kind, title, hint, list, empty, add }: { kind: ChargeKind; title: string; hint: string; list: Charge[]; empty: string; add: string }) {
+async function ChargeList({
+  kind,
+  title,
+  hint,
+  list,
+  empty,
+  add,
+  extra,
+}: {
+  kind: ChargeKind;
+  title: string;
+  hint: string;
+  list: Charge[];
+  empty: string;
+  add: string;
+  extra?: ReactNode;
+}) {
   const t = await getT();
   return (
     <Section title={title}>
       <p className="g-muted mb-3 max-w-3xl text-sm">{hint}</p>
+      {extra}
       {list.length ? (
         <div className="space-y-2">
           {list.map((c) => (

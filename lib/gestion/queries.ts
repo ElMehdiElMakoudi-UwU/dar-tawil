@@ -3,7 +3,8 @@ import { requireAdmin, requireUser } from "./auth";
 import { sql } from "./db";
 import type { AdjustReason } from "./adjust";
 import type { Charge } from "./charges";
-import { monthRange, today } from "./format";
+import type { PackagingItem, PackagingMonth, PackagingMonthRow } from "./packaging";
+import { monthRange, shiftMonth, today } from "./format";
 
 /*
  * Staff-level reads call requireUser(); anything exposing costs, margins,
@@ -506,6 +507,102 @@ export async function getSalesRevenue(from: string, to: string) {
     from sales where date between ${from} and ${to}
   `;
   return r.revenue;
+}
+
+/* ── admin: packaging ─────────────────────────────────────────────── */
+
+export async function getPackagingItems() {
+  await requireAdmin();
+  return sql<PackagingItem[]>`
+    select id, name, unit, unit_cost, active, notes from packaging_items order by active desc, name
+  `;
+}
+
+/**
+ * Every active packaging item (and any other delivered or counted that
+ * month), with the month's counts and deliveries, and the previous month's
+ * closing count and average cost to start from.
+ */
+export async function getPackagingMonth(month: string) {
+  await requireAdmin();
+  const { from, to } = monthRange(month);
+  const prev = monthRange(shiftMonth(month, -1));
+  return sql<PackagingMonthRow[]>`
+    with r as (
+      select item_id, sum(qty) as q, sum(qty * unit_cost) as v
+      from packaging_receipts where date between ${from} and ${to} group by 1
+    ),
+    pr as (
+      select item_id, sum(qty) as q, sum(qty * unit_cost) as v
+      from packaging_receipts where date between ${prev.from} and ${prev.to} group by 1
+    )
+    select i.id, i.name, i.unit, i.unit_cost, i.active,
+           c.opening_qty, c.opening_cost, c.closing_qty,
+           coalesce(r.q, 0) as received_qty, coalesce(r.v, 0) as received_value,
+           pc.closing_qty as prev_closing,
+           case when coalesce(pc.opening_qty, 0) + coalesce(pr.q, 0) > 0
+                then (coalesce(pc.opening_qty, 0) * coalesce(pc.opening_cost, i.unit_cost) + coalesce(pr.v, 0))
+                     / (coalesce(pc.opening_qty, 0) + coalesce(pr.q, 0)) end as prev_avg
+    from packaging_items i
+    left join r on r.item_id = i.id
+    left join pr on pr.item_id = i.id
+    left join packaging_counts c on c.item_id = i.id and c.month = ${from}
+    left join packaging_counts pc on pc.item_id = i.id and pc.month = ${prev.from}
+    where i.active or r.item_id is not null or c.id is not null
+    order by i.active desc, i.name
+  `;
+}
+
+export type PackagingReceipt = {
+  id: number; date: string; item_id: number; name: string; unit: string;
+  qty: number; unit_cost: number; supplier: string | null; notes: string | null;
+};
+
+export async function getPackagingReceipts(month: string) {
+  await requireAdmin();
+  const { from, to } = monthRange(month);
+  return sql<PackagingReceipt[]>`
+    select r.id, r.date, r.item_id, i.name, i.unit, r.qty, r.unit_cost, r.supplier, r.notes
+    from packaging_receipts r join packaging_items i on i.id = r.item_id
+    where r.date between ${from} and ${to} order by r.date desc, r.id desc
+  `;
+}
+
+export async function getPackagingSuppliers() {
+  await requireAdmin();
+  const rows = await sql<{ supplier: string }[]>`
+    select supplier from packaging_receipts where supplier is not null
+    union select supplier from purchases where supplier is not null order by 1
+  `;
+  return rows.map((r) => r.supplier);
+}
+
+/**
+ * The value of packaging used each month, from the items counted at both
+ * ends of it (opening + deliveries − closing, at the month's average cost).
+ */
+export async function getPackagingMonths() {
+  await requireAdmin();
+  return sql<PackagingMonth[]>`
+    with l as (
+      select c.month, c.opening_qty, c.closing_qty, coalesce(r.q, 0) as q,
+             case when c.opening_qty + coalesce(r.q, 0) > 0
+                  then (c.opening_qty * coalesce(c.opening_cost, i.unit_cost) + coalesce(r.v, 0)) / (c.opening_qty + coalesce(r.q, 0))
+                  else i.unit_cost end as avg
+      from packaging_counts c
+      join packaging_items i on i.id = c.item_id
+      left join lateral (
+        select sum(qty) as q, sum(qty * unit_cost) as v from packaging_receipts
+        where item_id = c.item_id and date >= c.month and date < c.month + interval '1 month'
+      ) r on true
+      where c.opening_qty is not null and c.closing_qty is not null
+    )
+    select to_char(month, 'YYYY-MM') as month,
+           sum((opening_qty + q - closing_qty) * avg) as used,
+           sum(closing_qty * avg) as closing,
+           count(*)::int as items
+    from l group by month order by month
+  `;
 }
 
 /* ── admin: payroll ───────────────────────────────────────────────── */

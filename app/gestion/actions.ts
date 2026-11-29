@@ -13,7 +13,8 @@ import { today } from "@/lib/gestion/format";
 import { getT, LANG_COOKIE } from "@/lib/gestion/lang";
 import { adjustReasons } from "@/lib/gestion/adjust";
 import { chargeKinds, chargePeriods } from "@/lib/gestion/charges";
-import { businessKeys, orderStatuses } from "@/lib/gestion/queries";
+import { openingCost } from "@/lib/gestion/packaging";
+import { businessKeys, getPackagingMonth, orderStatuses } from "@/lib/gestion/queries";
 import { insertSale, linesTotal, parseLines } from "@/lib/gestion/sale-lines";
 
 /*
@@ -953,6 +954,139 @@ export async function deleteCharge(_: FormState, fd: FormData): Promise<FormStat
     await sql`delete from charges where id = ${id(fd)}`;
     refresh();
     return t.ok.deleted;
+  });
+}
+
+/* ── packaging (bags, boxes, ribbons: a monthly inventory) ─────────── */
+
+export async function savePackagingItem(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    const itemId = Number(fd.get("id")) || null;
+    const values = {
+      name: text(fd, "name", { required: true, label: t.field.name })!,
+      unit: text(fd, "unit") ?? t.packaging.defaultUnit,
+      unit_cost: number(fd, "unit_cost", { required: true, min: 0, label: t.field.unitCost })!,
+      notes: text(fd, "notes"),
+      active: itemId ? checked(fd, "active") : true,
+    };
+    if (itemId) {
+      const rows = await sql`update packaging_items set ${sql(values)} where id = ${itemId} returning id`;
+      if (!rows.length) throw new InputError("missing");
+    } else {
+      await sql`insert into packaging_items ${sql(values)}`;
+    }
+    refresh();
+    return itemId ? t.ok.saved : t.ok.added;
+  });
+}
+
+export async function deletePackagingItem(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    const itemId = id(fd);
+    // Its deliveries and counts are part of past months' charges: keep them.
+    const [used] = await sql<{ n: number }[]>`
+      select (select count(*) from packaging_receipts where item_id = ${itemId})
+           + (select count(*) from packaging_counts where item_id = ${itemId}) as n
+    `;
+    if (Number(used.n) > 0) throw new InputError("packagingUsed");
+    await sql`delete from packaging_items where id = ${itemId}`;
+    refresh();
+    return t.ok.deleted;
+  });
+}
+
+export async function addPackagingReceipt(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireAdmin();
+  return handle(async (t) => {
+    const itemId = id(fd, "item_id");
+    const qty = number(fd, "qty", { required: true, min: 0, label: t.field.quantity })!;
+    if (qty <= 0) throw new InputError("qtyPositive");
+    // Either the unit cost or the delivery's total; the unit cost wins when both are typed.
+    let unitCost = number(fd, "unit_cost", { min: 0, label: t.field.unitCost });
+    const total = number(fd, "total", { min: 0, label: t.field.total });
+    if (unitCost == null && total != null) unitCost = total / qty;
+    if (unitCost == null) throw new InputError("required", { label: t.field.unitCost });
+    const values = {
+      date: date(fd, "date", t.field.date),
+      item_id: itemId,
+      qty,
+      unit_cost: unitCost,
+      supplier: text(fd, "supplier"),
+      notes: text(fd, "notes"),
+      created_by: user.id,
+    };
+    await sql.begin(async (tx) => {
+      const rows = await tx`update packaging_items set unit_cost = ${unitCost} where id = ${itemId} returning id`;
+      if (!rows.length) throw new InputError("missing");
+      await tx`insert into packaging_receipts ${tx(values)}`;
+    });
+    refresh();
+    return t.ok.added;
+  });
+}
+
+export async function deletePackagingReceipt(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    await sql`delete from packaging_receipts where id = ${id(fd)}`;
+    refresh();
+    return t.ok.deleted;
+  });
+}
+
+/**
+ * The month's opening and closing counts, sent together as a `counts` JSON
+ * field. The opening stock takes the previous month's average cost (or the
+ * item's cost) as it stands when saved.
+ */
+export async function savePackagingCounts(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireAdmin();
+  return handle(async (t) => {
+    const month = String(fd.get("month") ?? "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new InputError("badDate", { label: t.field.month });
+    let raw: unknown;
+    try {
+      raw = JSON.parse(String(fd.get("counts") ?? "[]"));
+    } catch {
+      throw new InputError("readProducts");
+    }
+    if (!Array.isArray(raw)) throw new InputError("readProducts");
+    const count = (v: unknown) => {
+      if (v == null || v === "") return null;
+      const n = Number(v);
+      if (!Number.isFinite(n)) throw new InputError("notNumber", { label: t.field.quantity });
+      if (n < 0) throw new InputError("min", { label: t.field.quantity, min: 0 });
+      return n;
+    };
+    const rows = raw.map((r: { itemId?: unknown; opening?: unknown; closing?: unknown }) => {
+      const itemId = Number(r?.itemId);
+      if (!Number.isInteger(itemId) || itemId <= 0) throw new InputError("readProducts");
+      return { itemId, opening: count(r.opening), closing: count(r.closing) };
+    });
+    const current = new Map((await getPackagingMonth(month)).map((r) => [r.id, r]));
+    const first = `${month}-01`;
+    await sql.begin(async (tx) => {
+      for (const r of rows) {
+        if (r.opening == null && r.closing == null) {
+          await tx`delete from packaging_counts where month = ${first} and item_id = ${r.itemId}`;
+          continue;
+        }
+        const row = current.get(r.itemId);
+        if (!row) throw new InputError("readProducts");
+        const cost = openingCost({ ...row, opening_cost: null });
+        await tx`
+          insert into packaging_counts (month, item_id, opening_qty, opening_cost, closing_qty, updated_by)
+          values (${first}, ${r.itemId}, ${r.opening}, ${cost}, ${r.closing}, ${user.id})
+          on conflict (month, item_id) do update
+            set opening_qty = excluded.opening_qty, opening_cost = excluded.opening_cost,
+                closing_qty = excluded.closing_qty, updated_by = excluded.updated_by, updated_at = now()
+        `;
+      }
+    });
+    refresh();
+    return t.ok.countsSaved;
   });
 }
 

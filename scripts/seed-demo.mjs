@@ -24,7 +24,7 @@ try {
   await sql.begin(async (tx) => {
     if (reset || wipe) {
       await tx.unsafe(`
-        truncate stock_controls, sale_payments, invoices, stock_adjustments, order_lines, orders, sales, purchase_lines, purchases, expenses, charges,
+        truncate stock_controls, sale_payments, invoices, stock_adjustments, order_lines, orders, sales, purchase_lines, purchases, expenses, charges, packaging_counts, packaging_receipts, packaging_items,
                  payroll, employees, cash_movements, cash_counts, customers, products
                  restart identity cascade;
         alter sequence order_seq restart;

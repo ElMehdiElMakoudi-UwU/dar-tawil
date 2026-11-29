@@ -525,3 +525,34 @@ insert into charges (name, kind, amount, period, rate, notes) values
   ('Comptable', 'fixed', 1500, 'quarter', null, null),
   ('Frais de carte (TPE)', 'variable', null, 'month', 1.5, null),
   ('Emballage & rubans', 'variable', null, 'month', 3, 'coffrets et sachets');
+
+-- Packaging: items, deliveries and the monthly inventory for the last two
+-- months, and the opening count of this one.
+insert into packaging_items (name, unit, unit_cost, notes) values
+  ('Grand sac kraft', 'pièce', 1.30, 'logo doré'),
+  ('Petit sac kraft', 'pièce', 0.65, null),
+  ('Boîte coffret 500 g', 'pièce', 4.50, null),
+  ('Ruban doré', 'rouleau', 18, '50 m'),
+  ('Papier de soie', 'paquet', 35, 'paquet de 100 feuilles');
+
+insert into packaging_receipts (date, item_id, qty, unit_cost, supplier)
+select (date_trunc('month', current_date) + make_interval(months => r.m, days => r.d))::date, i.id, r.qty, r.cost, 'Emballages du Nord'
+from (values
+  ('Grand sac kraft', -2, 4, 500, 1.20), ('Petit sac kraft', -2, 4, 1000, 0.60), ('Boîte coffret 500 g', -2, 9, 100, 4.50),
+  ('Ruban doré', -2, 14, 4, 18.00),
+  ('Grand sac kraft', -1, 6, 500, 1.30), ('Petit sac kraft', -1, 6, 500, 0.65), ('Boîte coffret 500 g', -1, 12, 150, 4.50),
+  ('Papier de soie', -1, 12, 2, 35.00)
+) as r(name, m, d, qty, cost)
+join packaging_items i on i.name = r.name;
+
+insert into packaging_counts (month, item_id, opening_qty, opening_cost, closing_qty)
+select (date_trunc('month', current_date) + make_interval(months => c.m))::date, i.id, c.opening, c.cost, c.closing
+from (values
+  ('Grand sac kraft', -2, 180, 1.20, 260), ('Petit sac kraft', -2, 320, 0.60, 690), ('Boîte coffret 500 g', -2, 40, 4.50, 62),
+  ('Ruban doré', -2, 2, 18.00, 3), ('Papier de soie', -2, 3, 35.00, 2),
+  ('Grand sac kraft', -1, 260, 1.20, 310), ('Petit sac kraft', -1, 690, 0.60, 540), ('Boîte coffret 500 g', -1, 62, 4.50, 85),
+  ('Ruban doré', -1, 3, 18.00, 1.5), ('Papier de soie', -1, 2, 35.00, 2.5),
+  ('Grand sac kraft', 0, 310, 1.25, null), ('Petit sac kraft', 0, 540, 0.62, null), ('Boîte coffret 500 g', 0, 85, 4.50, null),
+  ('Ruban doré', 0, 1.5, 18.00, null), ('Papier de soie', 0, 2.5, 35.00, null)
+) as c(name, m, opening, cost, closing)
+join packaging_items i on i.name = c.name;
