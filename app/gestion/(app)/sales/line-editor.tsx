@@ -11,7 +11,8 @@ export type Product = {
   variants: { label: string; price: number; weight: number }[];
 };
 /**
- * alt: sold in the product's second unit (by the piece) rather than its stock unit.
+ * alt: sold in the product's second unit (by the piece) rather than its stock unit; on a variant
+ * line, weighed in the stock unit rather than counted in pieces.
  * variant: the sub-product's label, for a product sold at several prices ("" = none picked).
  */
 export type Line = { key: number; productId: number | ""; qty: string; unitPrice: string; discount: string; alt: boolean; variant: string };
@@ -31,12 +32,16 @@ export const toLine = (l: {
   variant: l.variant ?? "",
 });
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
+/** A variant can also be weighed when stock is kept by weight, not by the piece. */
+const variantWeighable = (p: Product) => !/^(u|pc|pcs|pi[eè]ces?)$/i.test(p.unit.trim());
 /** Stock the product's lines use together, in its stock unit: variants and units all draw on one shelf. */
 const stockUsed = (line: Line, p: Product, lines: Line[]) =>
   lines
     .filter((l) => l.productId === line.productId)
     .reduce((s, l) => {
-      const factor = l.variant ? p.variants.find((v) => v.label === l.variant)?.weight : l.alt ? p.alt_factor : 1;
+      const factor = l.variant
+        ? l.alt ? 1 : p.variants.find((v) => v.label === l.variant)?.weight
+        : l.alt ? p.alt_factor : 1;
       return s + num(l.qty) * (factor ?? 1);
     }, 0);
 const lineTotal = (l: Line) => num(l.qty) * num(l.unitPrice) * (1 - num(l.discount) / 100);
@@ -108,7 +113,8 @@ export function LineEditor({
                   value={l.variant}
                   onChange={(e) => {
                     const v = p.variants.find((x) => x.label === e.target.value);
-                    update(l.key, { variant: e.target.value, alt: false, ...(v ? { unitPrice: String(v.price) } : {}) });
+                    // A weighed line keeps its price per kg; only a line by the piece takes the variant's price.
+                    update(l.key, { variant: e.target.value, ...(v && !l.alt ? { unitPrice: String(v.price) } : {}) });
                   }}
                 >
                   {/* A variant renamed or removed since this line was saved stays pickable. */}
@@ -124,7 +130,7 @@ export function LineEditor({
             <label className="block">
               <span className="g-label">
                 {t.common.qty}
-                {l.variant ? " (pc)" : p && !p.alt_unit && p.unit !== "U" ? ` (${p.unit})` : ""}
+                {l.variant ? (p && variantWeighable(p) ? "" : " (pc)") : p && !p.alt_unit && p.unit !== "U" ? ` (${p.unit})` : ""}
               </span>
               <div className="flex gap-1">
                 <input
@@ -133,6 +139,21 @@ export function LineEditor({
                   value={l.qty}
                   onChange={(e) => update(l.key, { qty: e.target.value })}
                 />
+                {p && l.variant && variantWeighable(p) && (
+                  <select
+                    className="g-input w-auto"
+                    aria-label={t.common.soldBy}
+                    value={l.alt ? "stock" : "pc"}
+                    onChange={(e) => {
+                      const alt = e.target.value === "stock";
+                      const v = p.variants.find((x) => x.label === l.variant);
+                      update(l.key, { alt, unitPrice: String(alt ? p.price : v?.price ?? p.price) });
+                    }}
+                  >
+                    <option value="pc">pc</option>
+                    <option value="stock">{p.unit}</option>
+                  </select>
+                )}
                 {p?.alt_unit && !l.variant && (
                   <select
                     className="g-input w-auto"

@@ -4,7 +4,9 @@ import { InputError } from "./form";
 
 /**
  * alt: sold in the product's second unit (e.g. by the piece) instead of its stock unit.
- * variant: the label of the product's variant (sub-product) sold, if it has any.
+ * variant: the label of the product's variant (sub-product) sold, if it has any. A variant line
+ * is counted in pieces of the variant's weight; with alt it is weighed instead, in the stock unit
+ * (e.g. 0.3 kg of "hadaba" at the product's price per kg).
  */
 export type Line = { productId: number; qty: number; unitPrice: number; discount: number; alt?: boolean; variant?: string | null };
 
@@ -49,9 +51,9 @@ export async function insertSale(
   const keep = sale.keepArchived?.length ? sale.keepArchived : [0];
   const no = sale.no ?? (await tx<{ no: string }[]>`select 'O' || lpad(nextval('order_seq')::text, 5, '0') as no`)[0].no;
   for (const l of sale.lines) {
-    // A variant is a piece of its own weight: it overrides the second unit.
+    // A variant is a piece of its own weight, or weighed in the stock unit when alt.
     const variant = l.variant ?? null;
-    const alt = !variant && l.alt === true;
+    const alt = l.alt === true;
     const inserted = await tx`
       insert into sales (date, order_no, customer_id, channel, product_id, variant, qty, unit, factor, unit_price, discount_pct, unit_cost, payment, paid, created_by)
       select ${sale.day}, ${no}, ${sale.customerId}, ${sale.channel}, p.id, ${variant}, ${l.qty}, u.unit, u.factor, ${l.unitPrice}, ${l.discount},
@@ -59,9 +61,9 @@ export async function insertSale(
       from products p
       left join product_variants v on v.product_id = p.id and v.label = ${variant}
       cross join lateral (
-        select case when ${variant}::text is not null then case when v.id is null then null else 'pc' end
+        select case when ${variant}::text is not null then case when v.id is null then null when ${alt} then p.unit else 'pc' end
                     when ${alt} then p.alt_unit else p.unit end as unit,
-               case when ${variant}::text is not null then v.weight
+               case when ${variant}::text is not null then case when ${alt} then 1 else v.weight end
                     when ${alt} then p.alt_factor else 1 end as factor
       ) u
       where p.id = ${l.productId} and (p.active or p.id in ${tx(keep)}) and u.unit is not null

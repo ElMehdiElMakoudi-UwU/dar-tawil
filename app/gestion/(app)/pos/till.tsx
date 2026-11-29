@@ -14,7 +14,8 @@ type Product = {
 /** weight: how much stock one piece uses, in the product's stock unit. */
 type Variant = { label: string; price: number; weight: number };
 /**
- * qty is typed text so weights like 0.35 can be keyed in; alt = sold in the product's second unit.
+ * qty is typed text so weights like 0.35 can be keyed in; alt = sold in the product's second unit,
+ * or, on a variant line, weighed in the stock unit instead of counted in pieces.
  * variant: the sub-product's label ("" = none). key tells lines apart: one product can sit in the
  * basket at 5 dh and at 7 dh.
  */
@@ -27,6 +28,8 @@ const lineKey = (productId: number, variant = "") => `${productId}|${variant}`;
  * Chocolates stocked by the piece and also sold by weight → the stock unit (1 kg = 80 pc).
  */
 const pieceIsAlt = (p: Product) => !!p.alt_unit && (p.alt_factor ?? 1) < 1;
+/** A variant can also be weighed when stock is kept by weight, not by the piece. */
+const variantWeighable = (p: Product) => !/^(u|pc|pcs|pi[eè]ces?)$/i.test(p.unit.trim());
 type Receipt = { message: string; total: number; tendered: number | null; no?: string };
 
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
@@ -81,10 +84,12 @@ export function Till({
   /** How much of the product's stock a line uses, in its stock unit. */
   const stockUsed = (l: Line) => {
     const p = byId.get(l.productId);
-    const factor = l.variant ? p?.variants.find((v) => v.label === l.variant)?.weight : l.alt ? p?.alt_factor : 1;
+    const factor = l.variant
+      ? l.alt ? 1 : p?.variants.find((v) => v.label === l.variant)?.weight
+      : l.alt ? p?.alt_factor : 1;
     return num(l.qty) * (factor ?? 1);
   };
-  const unitOf = (l: Line, p: Product) => (l.variant ? "pc" : l.alt ? p.alt_unit! : p.unit);
+  const unitOf = (l: Line, p: Product) => (l.variant ? (l.alt ? p.unit : "pc") : l.alt ? p.alt_unit! : p.unit);
   const isCash = /cash|esp[eè]ce|نقد/i.test(payment) && !/delivery|livraison|توصيل/i.test(payment);
   const given = num(tendered);
   const change = given - total;
@@ -112,7 +117,7 @@ export function Till({
     setLines((ls) => {
       const found = ls.find((l) => l.key === key);
       // A line being weighed is left alone: another tap must not add a whole kilo.
-      if (found && p.alt_unit && found.alt !== pieceIsAlt(p)) return ls;
+      if (found && (v ? found.alt : p.alt_unit && found.alt !== pieceIsAlt(p))) return ls;
       if (found) return ls.map((l) => (l === found ? { ...l, qty: String(num(l.qty) + 1) } : l));
       const alt = !v && pieceIsAlt(p);
       const price = v ? v.price : alt ? p.alt_price : p.price;
@@ -127,7 +132,7 @@ export function Till({
   const remove = (key: string) => setLines((ls) => ls.filter((l) => l.key !== key));
   /** The price a line starts at, to tell when it was changed by hand. */
   const listPrice = (l: Line, p: Product) =>
-    l.variant ? p.variants.find((v) => v.label === l.variant)?.price : l.alt ? p.alt_price : p.price;
+    l.variant ? (l.alt ? p.price : p.variants.find((v) => v.label === l.variant)?.price) : l.alt ? p.alt_price : p.price;
   const lineLabel = (l: Line, p: Product) => (l.variant ? `${p.name} · ${l.variant}` : p.name);
 
   function charge() {
@@ -342,9 +347,10 @@ export function Till({
                     >
                       +
                     </button>
-                    {p.alt_unit && !l.variant ? (
+                    {(l.variant ? variantWeighable(p) : !!p.alt_unit) ? (
                       <div className="flex" role="group" aria-label={t.common.soldBy}>
-                        {[false, true].map((alt) => (
+                        {/* A variant: weighed (alt) or by the piece; otherwise stock unit or second unit. */}
+                        {(l.variant ? [true, false] : [false, true]).map((alt) => (
                           <button
                             key={String(alt)}
                             type="button"
@@ -353,14 +359,20 @@ export function Till({
                             onClick={() =>
                               l.alt !== alt &&
                               // Switching to weight clears the qty so it gets keyed in, not left at "2 kg".
-                              update(l.key, {
-                                alt,
-                                qty: alt === pieceIsAlt(p) ? "1" : "",
-                                unitPrice: String(alt ? p.alt_price : p.price),
-                              })
+                              update(l.key, l.variant
+                                ? {
+                                    alt,
+                                    qty: alt ? "" : "1",
+                                    unitPrice: String(alt ? p.price : p.variants.find((v) => v.label === l.variant)?.price ?? p.price),
+                                  }
+                                : {
+                                    alt,
+                                    qty: alt === pieceIsAlt(p) ? "1" : "",
+                                    unitPrice: String(alt ? p.alt_price : p.price),
+                                  })
                             }
                           >
-                            {alt ? p.alt_unit : p.unit}
+                            {l.variant ? (alt ? p.unit : "pc") : alt ? p.alt_unit : p.unit}
                           </button>
                         ))}
                       </div>
