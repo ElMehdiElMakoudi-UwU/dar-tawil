@@ -12,6 +12,7 @@ import { fill, isLang, type Dict } from "@/lib/gestion/i18n";
 import { today } from "@/lib/gestion/format";
 import { getT, LANG_COOKIE } from "@/lib/gestion/lang";
 import { adjustReasons } from "@/lib/gestion/adjust";
+import { chargeKinds, chargePeriods } from "@/lib/gestion/charges";
 import { businessKeys, orderStatuses } from "@/lib/gestion/queries";
 import { insertSale, linesTotal, parseLines } from "@/lib/gestion/sale-lines";
 
@@ -911,6 +912,45 @@ export async function deleteExpense(_: FormState, fd: FormData): Promise<FormSta
   await requireAdmin();
   return handle(async (t) => {
     await sql`delete from expenses where id = ${id(fd)}`;
+    refresh();
+    return t.ok.deleted;
+  });
+}
+
+/* ── charges (fixed & variable, for the break-even) ───────────────── */
+
+export async function saveCharge(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    const chargeId = Number(fd.get("id")) || null;
+    const kind = oneOf(fd, "kind", chargeKinds, t.field.chargeKind);
+    const fixed = kind === "fixed";
+    const rate = fixed ? null : number(fd, "rate", { required: true, min: 0, label: t.field.rate })!;
+    if (rate != null && rate >= 100) throw new InputError("chargeRate");
+    const values = {
+      name: text(fd, "name", { required: true, label: t.field.name })!,
+      kind,
+      amount: fixed ? number(fd, "amount", { required: true, min: 0, label: t.field.amount })! : null,
+      period: fixed ? oneOf(fd, "period", chargePeriods, t.field.chargePeriod) : "month",
+      rate,
+      notes: text(fd, "notes"),
+      active: chargeId ? checked(fd, "active") : true,
+    };
+    if (chargeId) {
+      const rows = await sql`update charges set ${sql(values)} where id = ${chargeId} returning id`;
+      if (!rows.length) throw new InputError("missing");
+    } else {
+      await sql`insert into charges ${sql(values)}`;
+    }
+    refresh();
+    return chargeId ? t.ok.saved : t.ok.added;
+  });
+}
+
+export async function deleteCharge(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    await sql`delete from charges where id = ${id(fd)}`;
     refresh();
     return t.ok.deleted;
   });

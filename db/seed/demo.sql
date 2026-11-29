@@ -515,3 +515,13 @@ select pg_temp.demo_control('Bonbons & cartes — semaine 47', current_date - 2,
 select pg_temp.demo_control('Coffrets — avant les fêtes', current_date, '08:30', current_date, '08:30',
   true, false, false,
   array['BOX-R12', 'BOX-C24', 'BOX-E2', 'BOX-PLT'], 0, '{}');
+
+-- Standing charges for the break-even page.
+insert into charges (name, kind, amount, period, rate, notes) values
+  ('Loyer de la boutique', 'fixed', 6000, 'month', null, null),
+  ('Électricité & eau', 'fixed', 900, 'month', null, 'moyenne'),
+  ('Internet & téléphone', 'fixed', 350, 'month', null, null),
+  ('Assurance', 'fixed', 2400, 'year', null, null),
+  ('Comptable', 'fixed', 1500, 'quarter', null, null),
+  ('Frais de carte (TPE)', 'variable', null, 'month', 1.5, null),
+  ('Emballage & rubans', 'variable', null, 'month', 3, 'coffrets et sachets');

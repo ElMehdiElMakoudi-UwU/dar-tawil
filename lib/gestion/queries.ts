@@ -2,6 +2,7 @@ import "server-only";
 import { requireAdmin, requireUser } from "./auth";
 import { sql } from "./db";
 import type { AdjustReason } from "./adjust";
+import type { Charge } from "./charges";
 import { monthRange, today } from "./format";
 
 /*
@@ -440,6 +441,71 @@ export async function getExpenses(month: string) {
     from expenses where date between ${from} and ${to}
     order by date desc, id desc
   `;
+}
+
+/* ── admin: charges & break-even ──────────────────────────────────── */
+
+export async function getCharges() {
+  await requireAdmin();
+  return sql<Charge[]>`
+    select id, name, kind, amount, period, rate, notes, active
+    from charges order by active desc, kind, coalesce(amount, 0) desc, rate desc nulls last, name
+  `;
+}
+
+/** What the active staff cost each month, from their monthly salary. */
+export async function getStaffMonthly() {
+  await requireAdmin();
+  const [r] = await sql<{ amount: number; n: number }[]>`
+    select coalesce(sum(monthly_salary), 0) as amount, count(*)::int as n from employees where active
+  `;
+  return r;
+}
+
+export type MarginProduct = {
+  id: number; name: string; unit: string; category: string | null; active: boolean;
+  price: number; unit_cost: number;
+  alt_unit: string | null; alt_factor: number | null; alt_price: number | null;
+  variants: Variant[];
+  /** Sales typed in between the two dates. */
+  revenue: number; cogs: number; sold: number;
+};
+
+/**
+ * Every active product (and any product sold in the range) with its catalog
+ * price and cost, and what the sales typed in between `from` and `to` brought.
+ */
+export async function getMarginProducts(from: string, to: string) {
+  await requireAdmin();
+  return sql<MarginProduct[]>`
+    select p.id, p.name, p.unit, p.category, p.active, p.price, p.unit_cost, p.alt_unit, p.alt_factor, p.alt_price, ${variantsCol},
+           coalesce(s.revenue, 0) as revenue, coalesce(s.cogs, 0) as cogs, coalesce(s.sold, 0) as sold
+    from products p
+    left join (
+      select product_id, sum(qty * unit_price * (1 - discount_pct / 100)) as revenue,
+             sum(qty * unit_cost) as cogs, sum(qty * factor) as sold
+      from sales where date between ${from} and ${to} group by 1
+    ) s on s.product_id = p.id
+    where p.active or s.product_id is not null
+    order by coalesce(s.revenue, 0) desc, p.name
+  `;
+}
+
+/** The first day anything was sold, to keep a new shop's average from counting days before it opened. */
+export async function getFirstSaleDate() {
+  await requireAdmin();
+  const [r] = await sql<{ d: string | null }[]>`select min(date) as d from sales`;
+  return r.d;
+}
+
+/** Revenue of the sales typed in between two dates. */
+export async function getSalesRevenue(from: string, to: string) {
+  await requireAdmin();
+  const [r] = await sql<{ revenue: number }[]>`
+    select coalesce(sum(qty * unit_price * (1 - discount_pct / 100)), 0) as revenue
+    from sales where date between ${from} and ${to}
+  `;
+  return r.revenue;
 }
 
 /* ── admin: payroll ───────────────────────────────────────────────── */
