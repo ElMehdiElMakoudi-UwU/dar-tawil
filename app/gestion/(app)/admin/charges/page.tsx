@@ -38,7 +38,7 @@ export default async function ChargesPage({ searchParams }: PageProps<"/gestion/
   // The latest month whose packaging was counted at both ends: what it really cost, as a share of sales.
   const lastPack = packagingMonths[packagingMonths.length - 1];
   const packRevenue = lastPack ? await getSalesRevenue(monthRange(lastPack.month).from, monthRange(lastPack.month).to) : 0;
-  const totals = chargeTotals(charges);
+  const totals = chargeTotals(charges, month);
   const fixed = charges.filter((c) => c.kind === "fixed");
   const variable = charges.filter((c) => c.kind === "variable");
   const activeCount = (list: Charge[]) => list.filter((c) => c.active).length;
@@ -129,7 +129,7 @@ async function ChargeList({
   categories?: string[];
   summaryOf?: (c: Charge) => ReactNode;
 }) {
-  const t = await getT();
+  const [lang, t] = await Promise.all([getLang(), getT()]);
   return (
     <Section title={title}>
       <p className="g-muted mb-3 max-w-3xl text-sm">{hint}</p>
@@ -143,6 +143,13 @@ async function ChargeList({
                   {c.name}
                   {!c.active && <span className="g-badge g-badge-muted ms-2">{t.charges.off}</span>}
                   {c.notes && <span className="g-muted font-normal"> · {c.notes}</span>}
+                  {(c.start_month || c.end_month) && (
+                    <span className="g-badge g-badge-muted ms-2">
+                      {[c.start_month && fill(t.charges.since, { month: monthLabel(c.start_month, lang) }), c.end_month && fill(t.charges.until, { month: monthLabel(c.end_month, lang) })]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
                 </span>
                 <span className="g-muted text-sm tabular-nums">
                   {summaryOf ? (
@@ -221,6 +228,12 @@ async function ChargeFields({ kind, c, categories = [] }: { kind: ChargeKind; c?
       )}
       <Field label={t.common.notes} className={kind === "variable" ? "sm:col-span-2" : kind === "monthly" ? "lg:col-span-2" : ""}>
         <input className="g-input" name="notes" defaultValue={c?.notes ?? ""} />
+      </Field>
+      <Field label={t.charges.fromMonth}>
+        <input className="g-input" type="month" name="start_month" defaultValue={c?.start_month ?? ""} />
+      </Field>
+      <Field label={t.charges.toMonth}>
+        <input className="g-input" type="month" name="end_month" defaultValue={c?.end_month ?? ""} />
       </Field>
       {c && (
         <label className="flex items-center gap-2 sm:col-span-2">

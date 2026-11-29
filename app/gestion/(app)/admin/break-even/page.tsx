@@ -2,20 +2,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireAdmin } from "@/lib/gestion/auth";
-import { addDays, daysBetween } from "@/lib/gestion/bilan";
-import { chargeTotals, monthlyAverages, MONTH_DAYS } from "@/lib/gestion/charges";
-import { dateLabel, mad, monthLabel, monthOf, monthRange, pct, qty, shiftMonth, today } from "@/lib/gestion/format";
+import { addDays } from "@/lib/gestion/bilan";
+import { appliesIn, crossingDay, FALLBACK_MONTHS, monthFigures, monthlyAmount, monthlyFor, type MonthFigures } from "@/lib/gestion/charges";
+import { dateLabel, dayLabel, mad, monthLabel, monthOf, monthRange, parseMonth, pct, qty, shiftMonth, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getChargeMonths, getCharges, getFirstSaleDate, getMarginProducts, getSalesRevenue, getStaffMonthly, type MarginProduct } from "@/lib/gestion/queries";
-import { Empty, Field, PageHeader, Section, Stat } from "../../../_components/ui";
+import { getChargeMonths, getCharges, getDailyRevenue, getMarginProducts, getMonthlySales, getStaffByMonth, type MarginProduct } from "@/lib/gestion/queries";
+import { Empty, Field, MonthNav, PageHeader, Section, Stat } from "../../../_components/ui";
 import { BreakEvenChart, Meter } from "../charts";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).nav.breakEven };
 }
 
-const windows = ["1", "3", "6", "12"] as const;
+/** How many months the month-by-month table shows, ending at the chosen one. */
+const HISTORY = 12;
 
 /** A search param as one string: the last value when it repeats (hidden default + checkbox). */
 const last = (v: string | string[] | undefined) => (Array.isArray(v) ? v[v.length - 1] : v);
@@ -34,98 +35,118 @@ function itemsOf(p: MarginProduct): Item[] {
 }
 
 /**
- * Break-even from the charges register: fixed charges a month (plus the
- * staff's salaries) over the margin on variable cost — the products'
- * margin, from the sales typed in or the catalog, less the variable charges.
+ * The break-even of one month: the charges in force that month (fixed ones,
+ * that month's monthly charges, the staff, the variable rates) over the
+ * margin of what was sold in it. Every month can be picked; the 12 months up
+ * to it are laid out side by side.
  */
 export default async function BreakEvenPage({ searchParams }: PageProps<"/gestion/admin/break-even">) {
   await requireAdmin();
   const sp = await searchParams;
-  const months = (windows as readonly string[]).includes(last(sp.months) ?? "") ? last(sp.months)! : "3";
+  const month = parseMonth(last(sp.month));
   const rawDays = Number(last(sp.days));
   const openDays = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 31 ? rawDays : 26;
   const withStaff = last(sp.staff) !== "0";
   const basis = last(sp.basis) === "catalog" ? "catalog" : "sales";
+  const params = { basis, days: String(openDays), staff: withStaff ? "1" : "0" };
 
-  const end = today();
-  const [charges, staff, firstSale, lang, t] = await Promise.all([getCharges(), getStaffMonthly(), getFirstSaleDate(), getLang(), getT()]);
-  // A rolling window ending today; a shop younger than it starts at its first sale.
-  let from = addDays(end, -Math.round(Number(months) * MONTH_DAYS) + 1);
-  if (firstSale && firstSale > from && firstSale <= end) from = firstSale;
-  const days = daysBetween(from, end);
-  const month = monthOf(end);
-  // Monthly charges (ads…) at their average over the reference months.
-  const [products, monthSales, chargeMonths] = await Promise.all([
-    getMarginProducts(from, end),
-    getSalesRevenue(monthRange(month).from, end),
-    getChargeMonths(shiftMonth(month, -(Number(months) - 1)), month),
+  const now = today();
+  const thisMonth = monthOf(now);
+  const isCurrent = month === thisMonth;
+  const isFuture = month > thisMonth;
+  const { from: monthStart, to: monthEnd } = monthRange(month);
+  const histFrom = shiftMonth(month, -(HISTORY - 1));
+  const histEnd = monthEnd < now ? monthEnd : now;
+
+  const [charges, rows, sales, staffRows, daily, products, lang, t] = await Promise.all([
+    getCharges(),
+    getChargeMonths(shiftMonth(histFrom, -FALLBACK_MONTHS), month),
+    getMonthlySales(histFrom, month),
+    getStaffByMonth(histFrom, month),
+    getDailyRevenue(monthRange(histFrom).from, histEnd),
+    getMarginProducts(monthStart, monthEnd),
+    getLang(),
+    getT(),
   ]);
 
   /* ── the numbers ─────────────────────────────────────────────── */
 
-  const totals = chargeTotals(charges);
-  const staffCost = withStaff ? staff.amount : 0;
-  const monthlyCost = monthlyAverages(charges, chargeMonths).total;
-  const fixed = totals.fixed + monthlyCost + staffCost;
-  const varRate = totals.variableRate;
-
-  const revenue = products.reduce((s, p) => s + p.revenue, 0);
-  const cogs = products.reduce((s, p) => s + p.cogs, 0);
   const catalog = products
     .filter((p) => p.active)
     .flatMap(itemsOf)
     .filter((i) => i.price > 0);
   const catalogRate = catalog.length ? catalog.reduce((s, i) => s + (i.price - i.cost) / i.price, 0) / catalog.length : null;
-  const fromSales = basis === "sales" && revenue > 0;
-  const grossRate = fromSales ? (revenue - cogs) / revenue : catalogRate;
-  const mcvRate = grossRate != null ? grossRate - varRate : null;
 
-  const breakEven = mcvRate != null && mcvRate > 0 ? fixed / mcvRate : null;
-  const perDay = breakEven != null ? breakEven / openDays : null;
-  const avg = revenue > 0 ? (revenue / days) * MONTH_DAYS : 0;
-  const safety = breakEven != null && avg > 0 ? avg - breakEven : null;
-  const result = mcvRate != null && avg > 0 ? avg * mcvRate - fixed : null;
+  const figuresOf = (m: string): MonthFigures => {
+    const s = sales.find((r) => r.month === m);
+    const staff = staffRows.find((r) => r.month === m);
+    return monthFigures({
+      month: m, charges, rows,
+      staff: withStaff ? (staff?.amount ?? 0) : 0,
+      revenue: s?.revenue ?? 0, cogs: s?.cogs ?? 0,
+      catalogRate, useSales: basis === "sales",
+    });
+  };
+  const daysOf = (m: string) => daily.filter((d) => d.date.startsWith(m));
+
+  const f = figuresOf(month);
+  const { revenue, fixed, breakEven, mcvRate } = f;
+  const staffPaid = staffRows.find((r) => r.month === month)?.paid ?? 0;
+
+  // The current month is still running: project it at its pace so far.
+  const dim = Number(monthEnd.slice(8));
+  const elapsed = isCurrent ? Number(now.slice(8)) : dim;
+  const projection = isCurrent && revenue > 0 ? (revenue / elapsed) * dim : null;
+  const reachedOn = breakEven != null && fixed > 0 ? crossingDay(daysOf(month), breakEven) : null;
 
   let pointMort: string;
   if (fixed === 0) pointMort = t.breakEven.noCharges;
   else if (breakEven == null) pointMort = t.breakEven.noMargin;
-  else if (!avg) pointMort = t.breakEven.pointMortNoSales;
-  else if (breakEven <= avg) pointMort = fill(t.breakEven.pointMortDay, { n: Math.max(1, Math.ceil((breakEven / avg) * openDays)) });
-  else pointMort = fill(t.breakEven.pointMortNever, { amount: mad(breakEven - avg) });
+  else if (reachedOn) pointMort = fill(t.breakEven.pointMortOn, { date: dateLabel(reachedOn, lang) });
+  else if (isFuture) pointMort = t.breakEven.pointMortFuture;
+  else if (isCurrent) {
+    const expected = revenue > 0 ? addDays(now, Math.ceil((breakEven - revenue) / (revenue / elapsed))) : null;
+    pointMort =
+      expected && expected <= monthEnd
+        ? fill(t.breakEven.pointMortExpected, { date: dateLabel(expected, lang) })
+        : fill(t.breakEven.pointMortLate, { amount: mad(breakEven - (projection ?? 0)) });
+  } else pointMort = fill(t.breakEven.pointMortMissed, { amount: mad(breakEven - revenue) });
 
-  // This month so far, against the threshold.
-  const dim = Number(monthRange(month).to.slice(8));
-  const daysLeft = dim - Number(end.slice(8)) + 1;
-  const openLeft = Math.max(1, Math.round((daysLeft * openDays) / dim));
-  const monthLeft = breakEven != null ? breakEven - monthSales : null;
+  const perDay = breakEven != null ? breakEven / openDays : null;
+  const openLeft = Math.max(1, Math.round(((dim - elapsed + 1) * openDays) / dim));
+  const monthLeft = breakEven != null ? breakEven - revenue : null;
+  const projResult = projection != null && mcvRate != null ? projection * mcvRate - fixed : null;
+
+  // The charges in force that month, line by line.
+  const fixedLines = charges.filter((c) => c.kind === "fixed" && appliesIn(c, month));
+  const monthlyLines = monthlyFor(charges, rows, month);
+  const variableLines = charges.filter((c) => c.kind === "variable" && appliesIn(c, month));
+
+  // Months before the first sale typed in (the shop not open yet, or not using the till): nothing to judge.
+  const firstSalesMonth = sales.find((r) => r.revenue > 0)?.month;
+  const history = Array.from({ length: HISTORY }, (_, i) => shiftMonth(histFrom, i)).map((m) => {
+    const h = figuresOf(m);
+    return { ...h, reached: h.breakEven != null && h.fixed > 0 ? crossingDay(daysOf(m), h.breakEven) : null };
+  });
 
   const alone = (i: Item) => {
-    const unit = i.price * (1 - varRate) - i.cost;
+    const unit = i.price * (1 - f.variableRate) - i.cost;
     return unit > 0 && fixed > 0 ? fixed / unit : null;
   };
+  const href = (m: string) => `/gestion/admin/break-even?${new URLSearchParams({ ...params, month: m })}`;
 
   return (
     <>
       <PageHeader title={t.nav.breakEven} sub={t.breakEven.sub}>
-        <Link href="/gestion/admin/charges" className="g-btn g-btn-ghost g-btn-sm">
-          {t.breakEven.addCharges}
-        </Link>
+        <MonthNav month={month} path="/gestion/admin/break-even" params={params} />
       </PageHeader>
 
       <form method="get" className="g-panel mb-6 flex flex-wrap items-end gap-3">
+        <input type="hidden" name="month" value={month} />
         <Field label={t.breakEven.basis}>
           <select name="basis" className="g-input" defaultValue={basis}>
             <option value="sales">{t.breakEven.basisSales}</option>
             <option value="catalog">{t.breakEven.basisCatalog}</option>
-          </select>
-        </Field>
-        <Field label={t.breakEven.window}>
-          <select name="months" className="g-input" defaultValue={months}>
-            {windows.map((w) => (
-              <option key={w} value={w}>
-                {t.breakEven.windows[w]}
-              </option>
-            ))}
           </select>
         </Field>
         <Field label={t.breakEven.openDays}>
@@ -137,6 +158,9 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
           {t.breakEven.includeStaff}
         </label>
         <button className="g-btn">{t.breakEven.compute}</button>
+        <Link href="/gestion/admin/charges" className="g-btn g-btn-ghost ms-auto">
+          {t.breakEven.addCharges}
+        </Link>
       </form>
 
       {fixed === 0 && (
@@ -147,18 +171,23 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
           </Link>
         </div>
       )}
-      {basis === "sales" && !fromSales && <p className="g-muted mb-4 text-sm">{t.breakEven.noSales}</p>}
-      {grossRate == null && <p className="mb-4 text-sm text-[var(--g-bad)]">{t.breakEven.noProducts}</p>}
+      {basis === "sales" && !f.fromSales && <p className="g-muted mb-4 text-sm">{t.breakEven.noSales}</p>}
+      {f.monthlyEstimated && <p className="g-muted mb-4 text-sm">{t.breakEven.monthlyEstimated}</p>}
+      {f.grossRate == null && <p className="mb-4 text-sm text-[var(--g-bad)]">{t.breakEven.noProducts}</p>}
       {mcvRate != null && mcvRate <= 0 && <p className="mb-4 text-sm text-[var(--g-bad)]">{t.breakEven.noMargin}</p>}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={t.breakEven.kpiFixed} value={mad(fixed)} note={fill(t.breakEven.kpiFixedNote, { charges: mad(totals.fixed), monthly: mad(monthlyCost), staff: mad(staffCost) })} />
+        <Stat
+          label={t.breakEven.kpiFixed}
+          value={mad(fixed)}
+          note={fill(t.breakEven.kpiFixedNote, { charges: mad(f.fixedCharges), monthly: mad(f.monthlyCharges), staff: mad(f.staff) })}
+        />
         <Stat
           label={t.breakEven.kpiGross}
-          value={pct(grossRate)}
-          note={fromSales ? fill(t.breakEven.kpiGrossSales, { amount: mad(revenue) }) : fill(t.breakEven.kpiGrossCatalog, { n: catalog.length })}
+          value={pct(f.grossRate)}
+          note={f.fromSales ? fill(t.breakEven.kpiGrossSales, { amount: mad(revenue) }) : fill(t.breakEven.kpiGrossCatalog, { n: catalog.length })}
         />
-        <Stat label={t.breakEven.kpiVariable} value={pct(varRate)} note={t.breakEven.kpiVariableNote} />
+        <Stat label={t.breakEven.kpiVariable} value={pct(f.variableRate)} note={t.breakEven.kpiVariableNote} />
         <Stat label={t.breakEven.kpiMcv} value={pct(mcvRate)} note={t.breakEven.kpiMcvNote} tone={mcvRate != null && mcvRate <= 0 ? "bad" : undefined} />
       </div>
 
@@ -174,14 +203,14 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
             <BreakEvenChart
               fixed={fixed}
               rate={mcvRate ?? 0}
-              revenue={avg}
+              revenue={projection ?? revenue}
               labels={{
                 axis: t.breakEven.axis,
                 revenue: t.bilan.lineRevenue,
                 costs: t.breakEven.lineCosts,
                 fixed: t.breakEven.fixedLine,
                 breakEven: t.breakEven.markBreakEven,
-                actual: t.breakEven.markActual,
+                actual: projection != null ? t.breakEven.markProjection : t.breakEven.markActual,
                 net: t.breakEven.net,
                 cur: t.cur,
               }}
@@ -190,13 +219,13 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
         </div>
       </Section>
 
-      <Section title={fill(t.breakEven.monthTitle, { month: monthLabel(month, lang) })}>
+      <Section title={monthLabel(month, lang)}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="g-card sm:col-span-2">
-            <p className="mb-2 text-xl font-medium tabular-nums">{breakEven ? pct(monthSales / breakEven) : "—"}</p>
-            <Meter value={monthSales} target={breakEven ?? 0} />
-            <p className="g-muted mt-2 text-xs">{fill(t.breakEven.monthText, { done: mad(monthSales), target: breakEven != null ? mad(breakEven) : "—" })}</p>
-            {monthLeft != null && fixed > 0 && (
+            <p className="mb-2 text-xl font-medium tabular-nums">{breakEven ? pct(revenue / breakEven) : "—"}</p>
+            <Meter value={revenue} target={breakEven ?? 0} />
+            <p className="g-muted mt-2 text-xs">{fill(t.breakEven.monthText, { done: mad(revenue), target: breakEven != null ? mad(breakEven) : "—" })}</p>
+            {monthLeft != null && fixed > 0 && (monthLeft <= 0 || isCurrent) && (
               <p className="mt-2 text-sm">
                 {monthLeft <= 0
                   ? fill(t.breakEven.monthReached, { pct: pct(mcvRate) })
@@ -205,23 +234,150 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
             )}
           </div>
           <Stat
-            label={t.breakEven.kpiAvg}
-            value={avg ? mad(avg) : "—"}
-            note={fill(t.breakEven.kpiAvgNote, { from: dateLabel(from, lang), to: dateLabel(end, lang) })}
+            label={t.breakEven.kpiSales}
+            value={mad(revenue)}
+            note={projection != null ? fill(t.breakEven.kpiProjection, { amount: mad(projection) }) : t.breakEven.kpiSalesNote}
           />
           <Stat
-            label={t.breakEven.kpiSafety}
-            value={safety != null ? mad(safety) : "—"}
-            tone={safety != null ? (safety < 0 ? "bad" : "good") : undefined}
-            note={safety != null && avg ? fill(t.breakEven.kpiSafetyNote, { pct: pct(safety / avg) }) : undefined}
+            label={t.breakEven.kpiGap}
+            value={breakEven != null ? mad(revenue - breakEven) : "—"}
+            tone={breakEven != null ? (revenue < breakEven ? "bad" : "good") : undefined}
+            note={t.breakEven.kpiGapNote}
           />
           <Stat
-            label={t.breakEven.kpiResult}
-            value={result != null ? mad(result) : "—"}
-            tone={result != null ? (result < 0 ? "bad" : "good") : undefined}
-            note={t.breakEven.kpiResultNote}
+            label={t.breakEven.kpiResultMonth}
+            value={f.result != null ? mad(f.result) : "—"}
+            tone={f.result != null ? (f.result < 0 ? "bad" : "good") : undefined}
+            note={projResult != null ? fill(t.breakEven.kpiResultProj, { amount: mad(projResult) }) : t.breakEven.kpiResultDone}
           />
         </div>
+      </Section>
+
+      <Section
+        title={fill(t.breakEven.chargesTitle, { month: monthLabel(month, lang) })}
+        aside={
+          <Link href={`/gestion/admin/charges?month=${month}`} className="text-sm underline underline-offset-4">
+            {t.breakEven.chargesEdit}
+          </Link>
+        }
+      >
+        <p className="g-muted mb-3 text-sm">{t.breakEven.chargesSub}</p>
+        <div className="g-table-wrap">
+          <table className="g-table">
+            <thead>
+              <tr>
+                <th>{t.breakEven.colCharge}</th>
+                <th>{t.breakEven.colKind}</th>
+                <th className="num">{t.breakEven.colMonthAmount}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {fixedLines.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    {c.name}
+                    {c.period !== "month" && (
+                      <span className="g-muted text-xs">
+                        {" "}
+                        · {mad(c.amount)} {t.charges.every[c.period]}
+                      </span>
+                    )}
+                  </td>
+                  <td>{t.breakEven.kinds.fixed}</td>
+                  <td className="num">{mad(monthlyAmount(c))}</td>
+                </tr>
+              ))}
+              {monthlyLines.map((m) => (
+                <tr key={m.charge.id}>
+                  <td>
+                    {m.charge.name}
+                    {m.estimated && <span className="g-badge g-badge-warn ms-2">{t.breakEven.estimated}</span>}
+                  </td>
+                  <td>{t.breakEven.kinds.monthly}</td>
+                  <td className="num">{mad(m.amount)}</td>
+                </tr>
+              ))}
+              {withStaff && (
+                <tr>
+                  <td>
+                    {t.breakEven.staffLine}
+                    {staffPaid > 0 && <div className="g-muted text-xs">{fill(t.breakEven.staffNote, { paid: mad(staffPaid) })}</div>}
+                  </td>
+                  <td>{t.breakEven.kinds.staff}</td>
+                  <td className="num">{mad(f.staff)}</td>
+                </tr>
+              )}
+              <tr className="font-semibold">
+                <td>{t.breakEven.kpiFixed}</td>
+                <td />
+                <td className="num">{mad(fixed)}</td>
+              </tr>
+              {variableLines.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.name}</td>
+                  <td>{t.breakEven.kinds.variable}</td>
+                  <td className="num">
+                    {mad(((c.rate ?? 0) / 100) * revenue)} <span className="g-muted text-xs">({pct((c.rate ?? 0) / 100)})</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <Section title={t.breakEven.historyTitle}>
+        <p className="g-muted mb-3 text-sm">{t.breakEven.historySub}</p>
+        <div className="g-table-wrap">
+          <table className="g-table">
+            <thead>
+              <tr>
+                <th>{t.breakEven.colMonth}</th>
+                <th className="num">{t.breakEven.colSales}</th>
+                <th className="num">{t.breakEven.kpiMcv}</th>
+                <th className="num">{t.breakEven.colFixedAll}</th>
+                <th className="num">{t.breakEven.colBe}</th>
+                <th className="num">{t.breakEven.colGap}</th>
+                <th className="num">{t.breakEven.colResult}</th>
+                <th>{t.breakEven.colReached}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((h) => {
+                const future = h.month > thisMonth || !firstSalesMonth || h.month < firstSalesMonth;
+                const gap = h.breakEven != null && !future ? h.revenue - h.breakEven : null;
+                return (
+                  <tr key={h.month} className={h.month === month ? "bg-[var(--g-warn-bg)] font-semibold" : future ? "g-muted" : undefined}>
+                    <td className="whitespace-nowrap">
+                      <Link href={href(h.month)} className="underline-offset-4 hover:underline" aria-current={h.month === month ? "page" : undefined}>
+                        {monthLabel(h.month, lang)}
+                      </Link>
+                    </td>
+                    <td className="num">{h.revenue ? mad(h.revenue) : "—"}</td>
+                    <td className="num">{pct(h.mcvRate)}</td>
+                    <td className="num">
+                      {mad(h.fixed)}
+                      {h.monthlyEstimated && <span className="g-muted"> *</span>}
+                    </td>
+                    <td className="num">{h.breakEven != null ? mad(h.breakEven) : "—"}</td>
+                    <td className={`num ${gap != null && gap < 0 ? "g-neg" : ""}`}>{gap != null ? mad(gap) : "—"}</td>
+                    <td className={`num ${h.result != null && h.result < 0 && !future ? "g-neg" : ""}`}>{h.result != null && !future ? mad(h.result) : "—"}</td>
+                    <td className="whitespace-nowrap">
+                      {h.reached ? (
+                        <span className="g-badge g-badge-good">{fill(t.breakEven.reachedShort, { date: dayLabel(h.reached, lang) })}</span>
+                      ) : future || !h.revenue || h.fixed === 0 ? (
+                        "—"
+                      ) : (
+                        <span className="g-badge g-badge-bad">{t.breakEven.notReachedShort}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {history.some((h) => h.monthlyEstimated) && <p className="g-muted mt-2 text-xs">* {t.breakEven.monthlyEstimated}</p>}
       </Section>
 
       <Section title={t.breakEven.productsTitle}>
@@ -247,7 +403,7 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
                   const items = itemsOf(p);
                   return items.map((i, n) => {
                     const margin = i.price - i.cost;
-                    const mcv = i.price * (1 - varRate) - i.cost;
+                    const mcv = i.price * (1 - f.variableRate) - i.cost;
                     const need = alone(i);
                     return (
                       <tr key={`${p.id}-${n}`}>

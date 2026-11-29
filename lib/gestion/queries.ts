@@ -449,7 +449,7 @@ export async function getExpenses(month: string) {
 export async function getCharges() {
   await requireAdmin();
   return sql<Charge[]>`
-    select id, name, kind, amount, period, rate, expense_category, notes, active
+    select id, name, kind, amount, period, rate, expense_category, start_month, end_month, notes, active
     from charges order by active desc, kind, coalesce(amount, 0) desc, rate desc nulls last, name
   `;
 }
@@ -469,6 +469,49 @@ export async function getChargeMonths(from: string, to: string) {
     from charges c join expenses e on e.category = c.expense_category
     where c.kind = 'monthly' and e.date between ${monthRange(from).from} and ${monthRange(to).to}
     group by 1, 2
+  `;
+}
+
+/** Revenue and cost of goods of the sales typed in, month by month, for the months `from`–`to` (YYYY-MM). */
+export async function getMonthlySales(from: string, to: string) {
+  await requireAdmin();
+  return sql<{ month: string; revenue: number; cogs: number }[]>`
+    select to_char(date, 'YYYY-MM') as month,
+           sum(qty * unit_price * (1 - discount_pct / 100)) as revenue, sum(qty * unit_cost) as cogs
+    from sales where date between ${monthRange(from).from} and ${monthRange(to).to}
+    group by 1 order by 1
+  `;
+}
+
+/** Revenue of the sales typed in, day by day. */
+export async function getDailyRevenue(from: string, to: string) {
+  await requireAdmin();
+  return sql<{ date: string; revenue: number }[]>`
+    select date, sum(qty * unit_price * (1 - discount_pct / 100)) as revenue
+    from sales where date between ${from} and ${to} group by 1 order by 1
+  `;
+}
+
+/**
+ * What the staff cost each month `from`–`to` (YYYY-MM): for each employee,
+ * what was paid for that month (salary, advances, bonuses) when anything
+ * was, else their monthly salary if they were working then.
+ */
+export async function getStaffByMonth(from: string, to: string) {
+  await requireAdmin();
+  return sql<{ month: string; amount: number; paid: number }[]>`
+    with m as (
+      select to_char(d, 'YYYY-MM') as month, (d + interval '1 month - 1 day')::date as last
+      from generate_series(${monthRange(from).from}::date, ${monthRange(to).from}::date, interval '1 month') d
+    ),
+    p as (select employee_id, period, sum(amount) as amount from payroll where period between ${from} and ${to} group by 1, 2)
+    select m.month,
+           coalesce(sum(case when p.amount is not null then p.amount
+                             when e.active and (e.start_date is null or e.start_date <= m.last) then e.monthly_salary
+                             else 0 end), 0) as amount,
+           coalesce(sum(p.amount), 0) as paid
+    from m cross join employees e left join p on p.employee_id = e.id and p.period = m.month
+    group by m.month order by 1
   `;
 }
 
@@ -508,13 +551,6 @@ export async function getMarginProducts(from: string, to: string) {
     where p.active or s.product_id is not null
     order by coalesce(s.revenue, 0) desc, p.name
   `;
-}
-
-/** The first day anything was sold, to keep a new shop's average from counting days before it opened. */
-export async function getFirstSaleDate() {
-  await requireAdmin();
-  const [r] = await sql<{ d: string | null }[]>`select min(date) as d from sales`;
-  return r.d;
 }
 
 /** Revenue of the sales typed in between two dates. */

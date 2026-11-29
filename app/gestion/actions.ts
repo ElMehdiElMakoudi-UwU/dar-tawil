@@ -920,6 +920,14 @@ export async function deleteExpense(_: FormState, fd: FormData): Promise<FormSta
 
 /* ── charges (fixed & variable, for the break-even) ───────────────── */
 
+/** A YYYY-MM month field that may be left empty. */
+function optionalMonth(fd: FormData, key: string, label: string) {
+  const v = String(fd.get(key) ?? "").trim();
+  if (!v) return null;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) throw new InputError("badDate", { label });
+  return v;
+}
+
 export async function saveCharge(_: FormState, fd: FormData): Promise<FormState> {
   await requireAdmin();
   return handle(async (t) => {
@@ -935,9 +943,12 @@ export async function saveCharge(_: FormState, fd: FormData): Promise<FormState>
       period: fixed ? oneOf(fd, "period", chargePeriods, t.field.chargePeriod) : "month",
       rate,
       expense_category: kind === "monthly" ? text(fd, "expense_category") : null,
+      start_month: optionalMonth(fd, "start_month", t.field.startMonth),
+      end_month: optionalMonth(fd, "end_month", t.field.endMonth),
       notes: text(fd, "notes"),
       active: chargeId ? checked(fd, "active") : true,
     };
+    if (values.start_month && values.end_month && values.end_month < values.start_month) throw new InputError("periodOrder");
     if (chargeId) {
       const rows = await sql`update charges set ${sql(values)} where id = ${chargeId} returning id`;
       if (!rows.length) throw new InputError("missing");
