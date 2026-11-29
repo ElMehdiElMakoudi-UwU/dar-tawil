@@ -3,11 +3,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireAdmin } from "@/lib/gestion/auth";
 import { addDays, daysBetween } from "@/lib/gestion/bilan";
-import { chargeTotals, MONTH_DAYS } from "@/lib/gestion/charges";
-import { dateLabel, mad, monthLabel, monthOf, monthRange, pct, qty, today } from "@/lib/gestion/format";
+import { chargeTotals, monthlyAverages, MONTH_DAYS } from "@/lib/gestion/charges";
+import { dateLabel, mad, monthLabel, monthOf, monthRange, pct, qty, shiftMonth, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getCharges, getFirstSaleDate, getMarginProducts, getSalesRevenue, getStaffMonthly, type MarginProduct } from "@/lib/gestion/queries";
+import { getChargeMonths, getCharges, getFirstSaleDate, getMarginProducts, getSalesRevenue, getStaffMonthly, type MarginProduct } from "@/lib/gestion/queries";
 import { Empty, Field, PageHeader, Section, Stat } from "../../../_components/ui";
 import { BreakEvenChart, Meter } from "../charts";
 
@@ -54,13 +54,19 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
   if (firstSale && firstSale > from && firstSale <= end) from = firstSale;
   const days = daysBetween(from, end);
   const month = monthOf(end);
-  const [products, monthSales] = await Promise.all([getMarginProducts(from, end), getSalesRevenue(monthRange(month).from, end)]);
+  // Monthly charges (ads…) at their average over the reference months.
+  const [products, monthSales, chargeMonths] = await Promise.all([
+    getMarginProducts(from, end),
+    getSalesRevenue(monthRange(month).from, end),
+    getChargeMonths(shiftMonth(month, -(Number(months) - 1)), month),
+  ]);
 
   /* ── the numbers ─────────────────────────────────────────────── */
 
   const totals = chargeTotals(charges);
   const staffCost = withStaff ? staff.amount : 0;
-  const fixed = totals.fixed + staffCost;
+  const monthlyCost = monthlyAverages(charges, chargeMonths).total;
+  const fixed = totals.fixed + monthlyCost + staffCost;
   const varRate = totals.variableRate;
 
   const revenue = products.reduce((s, p) => s + p.revenue, 0);
@@ -146,7 +152,7 @@ export default async function BreakEvenPage({ searchParams }: PageProps<"/gestio
       {mcvRate != null && mcvRate <= 0 && <p className="mb-4 text-sm text-[var(--g-bad)]">{t.breakEven.noMargin}</p>}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={t.breakEven.kpiFixed} value={mad(fixed)} note={fill(t.breakEven.kpiFixedNote, { charges: mad(totals.fixed), staff: mad(staffCost) })} />
+        <Stat label={t.breakEven.kpiFixed} value={mad(fixed)} note={fill(t.breakEven.kpiFixedNote, { charges: mad(totals.fixed), monthly: mad(monthlyCost), staff: mad(staffCost) })} />
         <Stat
           label={t.breakEven.kpiGross}
           value={pct(grossRate)}

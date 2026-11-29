@@ -556,3 +556,9 @@ from (values
   ('Ruban doré', 0, 1.5, 18.00, null), ('Papier de soie', 0, 2.5, 35.00, null)
 ) as c(name, m, opening, cost, closing)
 join packaging_items i on i.name = c.name;
+
+-- A monthly charge whose amount changes every month.
+with c as (insert into charges (name, kind, notes) values ('Publicité Facebook / Instagram', 'monthly', 'Ads') returning id)
+insert into charge_months (charge_id, month, amount)
+select c.id, to_char(current_date - make_interval(months => n), 'YYYY-MM'), a
+from c, (values (0, 1200), (1, 2500), (2, 1800), (3, 900)) v(n, a);

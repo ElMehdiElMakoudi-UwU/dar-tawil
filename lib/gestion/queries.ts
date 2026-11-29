@@ -2,7 +2,7 @@ import "server-only";
 import { requireAdmin, requireUser } from "./auth";
 import { sql } from "./db";
 import type { AdjustReason } from "./adjust";
-import type { Charge } from "./charges";
+import type { Charge, ChargeMonth } from "./charges";
 import type { PackagingItem, PackagingMonth, PackagingMonthRow } from "./packaging";
 import { monthRange, shiftMonth, today } from "./format";
 
@@ -449,8 +449,26 @@ export async function getExpenses(month: string) {
 export async function getCharges() {
   await requireAdmin();
   return sql<Charge[]>`
-    select id, name, kind, amount, period, rate, notes, active
+    select id, name, kind, amount, period, rate, expense_category, notes, active
     from charges order by active desc, kind, coalesce(amount, 0) desc, rate desc nulls last, name
+  `;
+}
+
+/**
+ * The amounts of the monthly charges for the months `from`–`to` (YYYY-MM):
+ * typed in, or summed from the expenses of the linked category.
+ */
+export async function getChargeMonths(from: string, to: string) {
+  await requireAdmin();
+  return sql<ChargeMonth[]>`
+    select m.charge_id, m.month, m.amount
+    from charge_months m join charges c on c.id = m.charge_id
+    where c.kind = 'monthly' and c.expense_category is null and m.month between ${from} and ${to}
+    union all
+    select c.id, to_char(e.date, 'YYYY-MM'), sum(e.amount)
+    from charges c join expenses e on e.category = c.expense_category
+    where c.kind = 'monthly' and e.date between ${monthRange(from).from} and ${monthRange(to).to}
+    group by 1, 2
   `;
 }
 

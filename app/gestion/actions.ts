@@ -926,7 +926,7 @@ export async function saveCharge(_: FormState, fd: FormData): Promise<FormState>
     const chargeId = Number(fd.get("id")) || null;
     const kind = oneOf(fd, "kind", chargeKinds, t.field.chargeKind);
     const fixed = kind === "fixed";
-    const rate = fixed ? null : number(fd, "rate", { required: true, min: 0, label: t.field.rate })!;
+    const rate = kind === "variable" ? number(fd, "rate", { required: true, min: 0, label: t.field.rate })! : null;
     if (rate != null && rate >= 100) throw new InputError("chargeRate");
     const values = {
       name: text(fd, "name", { required: true, label: t.field.name })!,
@@ -934,6 +934,7 @@ export async function saveCharge(_: FormState, fd: FormData): Promise<FormState>
       amount: fixed ? number(fd, "amount", { required: true, min: 0, label: t.field.amount })! : null,
       period: fixed ? oneOf(fd, "period", chargePeriods, t.field.chargePeriod) : "month",
       rate,
+      expense_category: kind === "monthly" ? text(fd, "expense_category") : null,
       notes: text(fd, "notes"),
       active: chargeId ? checked(fd, "active") : true,
     };
@@ -945,6 +946,26 @@ export async function saveCharge(_: FormState, fd: FormData): Promise<FormState>
     }
     refresh();
     return chargeId ? t.ok.saved : t.ok.added;
+  });
+}
+
+/** One month's amount of a monthly charge; an empty amount clears the month. */
+export async function saveChargeMonth(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    const chargeId = id(fd, "charge_id");
+    const month = String(fd.get("month") ?? "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new InputError("period");
+    const amount = number(fd, "amount", { min: 0, label: t.field.amount });
+    const [c] = await sql<{ ok: boolean }[]>`select kind = 'monthly' and expense_category is null as ok from charges where id = ${chargeId}`;
+    if (!c?.ok) throw new InputError("missing");
+    if (amount == null) await sql`delete from charge_months where charge_id = ${chargeId} and month = ${month}`;
+    else
+      await sql`
+        insert into charge_months (charge_id, month, amount) values (${chargeId}, ${month}, ${amount})
+        on conflict (charge_id, month) do update set amount = excluded.amount
+      `;
+    refresh();
   });
 }
 

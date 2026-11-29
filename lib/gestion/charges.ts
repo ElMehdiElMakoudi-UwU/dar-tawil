@@ -3,7 +3,7 @@
  * Pure helpers, shared by the pages and the server actions.
  */
 
-export const chargeKinds = ["fixed", "variable"] as const;
+export const chargeKinds = ["fixed", "variable", "monthly"] as const;
 export type ChargeKind = (typeof chargeKinds)[number];
 export const chargePeriods = ["month", "quarter", "year"] as const;
 export type ChargePeriod = (typeof chargePeriods)[number];
@@ -14,6 +14,8 @@ export type Charge = {
   amount: number | null; period: ChargePeriod;
   /** Variable charges: a percentage of revenue (2.5 = 2.5 %). */
   rate: number | null;
+  /** Monthly charges: read each month's amount from the expenses of this category instead of typing it. */
+  expense_category: string | null;
   notes: string | null; active: boolean;
 };
 
@@ -29,6 +31,23 @@ export function chargeTotals(charges: Charge[]) {
     fixed: active.filter((c) => c.kind === "fixed").reduce((s, c) => s + monthlyAmount(c), 0),
     variableRate: active.filter((c) => c.kind === "variable").reduce((s, c) => s + (c.rate ?? 0), 0) / 100,
   };
+}
+
+/** One month's amount of a monthly charge (typed in, or summed from its expense category). */
+export type ChargeMonth = { charge_id: number; month: string; amount: number };
+
+/**
+ * Each active monthly charge at its average over the months that have an
+ * amount, and their sum: what the break-even counts as a fixed charge.
+ */
+export function monthlyAverages(charges: Charge[], months: ChargeMonth[]) {
+  const per = charges
+    .filter((c) => c.active && c.kind === "monthly")
+    .map((c) => {
+      const rows = months.filter((m) => m.charge_id === c.id);
+      return { charge: c, months: rows.length, average: rows.length ? rows.reduce((s, m) => s + m.amount, 0) / rows.length : 0 };
+    });
+  return { per, total: per.reduce((s, p) => s + p.average, 0) };
 }
 
 /** Average length of a month, to bring any number of days of sales to a month. */
