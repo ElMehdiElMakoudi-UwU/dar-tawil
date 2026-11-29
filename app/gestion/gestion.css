@@ -115,7 +115,6 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .g-side-foot,
   .g-side-search kbd {
     display: none;
   }
@@ -327,11 +326,6 @@
 }
 .g-side-flyhead {
   display: none;
-}
-
-.g-side-foot {
-  padding: 0.6rem 0.75rem;
-  border-top: 1px solid var(--g-side-line);
 }
 
 /* Collapsed (desktop only): icons, with sub-menus flying out on hover. */

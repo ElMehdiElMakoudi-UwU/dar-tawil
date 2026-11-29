@@ -168,12 +168,6 @@ export function AppShell({
           ))}
         </nav>
 
-        <div className="g-side-foot">
-          <button type="button" className="g-side-link g-side-collapse" onClick={toggleCollapsed} title={collapsed ? t.nav.expand : t.nav.collapse}>
-            <Icon name="panel" className={collapsed ? "-scale-x-100 rtl:scale-x-100" : "rtl:-scale-x-100"} />
-            <span className="g-side-label">{t.nav.collapse}</span>
-          </button>
-        </div>
       </aside>
 
       <div className="g-backdrop" onClick={() => setDrawer(false)} aria-hidden />
@@ -182,6 +176,18 @@ export function AppShell({
         <header className="g-top">
           <button type="button" className="g-icon-btn lg:hidden" onClick={() => setDrawer(true)} aria-label={t.nav.menu}>
             <Icon name="menu" />
+          </button>
+          {/* Lives in the top bar, not the sidebar: a collapsed sidebar stops scrolling
+              (so sub-menus can fly out) and a long menu would push it off-screen. */}
+          <button
+            type="button"
+            className="g-icon-btn hidden lg:inline-grid"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? t.nav.expand : t.nav.collapse}
+            aria-expanded={!collapsed}
+            title={collapsed ? t.nav.expand : t.nav.collapse}
+          >
+            <Icon name="panel" className={collapsed ? "-scale-x-100 rtl:scale-x-100" : "rtl:-scale-x-100"} />
           </button>
           <nav aria-label="Breadcrumb" className="g-crumbs">
             <Link href="/gestion" className="g-crumb-home" aria-label={t.nav.home}>
