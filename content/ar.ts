@@ -166,6 +166,8 @@ export const ar: Dictionary = {
     flavourLabel: "النكهة",
     addToCart: "أضف إلى السلة",
     added: "تمت الإضافة",
+    dealLabel: "عرض",
+    dealFormat: "{qty} بـ {price}",
     slider: { prev: "الصورة السابقة", next: "الصورة التالية", photo: "الصورة {n} من {total}" },
     cart: {
       open: "عرض السلة",
@@ -184,6 +186,8 @@ export const ar: Dictionary = {
       count: "{n} قطعة",
       message: "السلام عليكم، أودّ طلب:\n{lines}\n\n{total}",
       messageLine: "• {qty} × {pack} — {price}",
+      promo: "عرض {pack}",
+      messagePromo: "عرض {pack}: −{amount}",
       messageTotal: "المجموع: {total}",
       messageTotalOnRequest: "المجموع: {total} (+ منتجات بسعر عند الطلب)",
     },

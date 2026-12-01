@@ -27,6 +27,7 @@ export type AdminPack = {
   category: Category;
   featured: boolean;
   composable: boolean;
+  deals: unknown;
   visible: boolean;
   name_fr: string;
   name_en: string | null;

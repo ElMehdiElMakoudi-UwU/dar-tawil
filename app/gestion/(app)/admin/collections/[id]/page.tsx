@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/gestion/auth";
+import { formatDeals, readDeals } from "@/lib/deals";
 import { categoryOptions, getPackAdmin, type AdminVariant } from "@/lib/gestion/catalog";
 import { getLang, getT } from "@/lib/gestion/lang";
 import type { Dict } from "@/lib/gestion/i18n";
@@ -94,6 +95,10 @@ export default async function EditPackPage({ params }: PageProps<"/gestion/admin
               {t.catalog.showComposable}
             </label>
           </div>
+          <Field label={t.catalog.deals} className="mt-4 w-full sm:w-72">
+            <input className="g-input" name="deals" defaultValue={formatDeals(readDeals(pack.deals))} placeholder="2=250, 4=480" dir="ltr" />
+          </Field>
+          <p className="g-muted mt-1.5 text-sm">{t.catalog.dealsHint}</p>
           <div className="mt-4">
             <Submit>{t.common.save}</Submit>
           </div>

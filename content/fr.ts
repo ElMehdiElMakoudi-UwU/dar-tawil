@@ -164,6 +164,8 @@ export const fr = {
     flavourLabel: "Parfum",
     addToCart: "Ajouter au panier",
     added: "Ajouté",
+    dealLabel: "Offre",
+    dealFormat: "{qty} pour {price}",
     slider: { prev: "Photo précédente", next: "Photo suivante", photo: "Photo {n} sur {total}" },
     cart: {
       open: "Voir le panier",
@@ -182,6 +184,8 @@ export const fr = {
       count: "{n} article(s)",
       message: "Bonjour, je souhaite commander :\n{lines}\n\n{total}",
       messageLine: "• {qty} × {pack} — {price}",
+      promo: "Offre {pack}",
+      messagePromo: "Offre {pack} : −{amount}",
       messageTotal: "Total : {total}",
       messageTotalOnRequest: "Total : {total} (+ articles au prix sur demande)",
     },

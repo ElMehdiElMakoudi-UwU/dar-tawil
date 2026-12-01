@@ -38,6 +38,8 @@ export default async function CollectionsPage({
     priceOnRequest: c.priceOnRequest,
     sizeLabel: c.sizeLabel,
     flavourLabel: c.flavourLabel,
+    dealLabel: c.dealLabel,
+    dealFormat: c.dealFormat,
     addToCart: c.addToCart,
     added: c.added,
     quantity: c.cart.quantity,
@@ -45,6 +47,42 @@ export default async function CollectionsPage({
     increase: c.cart.increase,
     slider: c.slider,
   };
+
+  // Sections that hold a single card (Macaron, Tablettes…) would leave most of
+  // their row empty: consecutive ones share a row, each with its own title.
+  type Sec = (typeof sections)[number];
+  const rows: Sec[][] = [];
+  for (const sec of sections) {
+    const last = rows.at(-1);
+    if (sec.packs.length === 1 && last?.[0].packs.length === 1 && last.length < 3) last.push(sec);
+    else rows.push([sec]);
+  }
+  const card = (pack: Sec["packs"][number], i: number, priority: boolean) => (
+    <PackCard
+      key={pack.id}
+      packId={pack.id}
+      deals={pack.deals}
+      name={pack.name}
+      description={pack.description}
+      featured={pack.featured}
+      variants={pack.variants}
+      labels={labels}
+      priority={priority}
+      composable={pack.composable}
+      index={i}
+    />
+  );
+
+  const head = (category: string, name: string, count: number) => (
+    <div data-reveal className="cat-head relative flex items-baseline gap-5 pb-5">
+      <h2 id={`${category}-title`} className="monument text-[clamp(1.5rem,2.8vw,2.1rem)] text-ivoire">
+        {name}
+      </h2>
+      <span className="font-display text-sm tracking-[0.2em] text-or/70">{String(count).padStart(2, "0")}</span>
+      {/* The rule draws itself out from the title. */}
+      <span aria-hidden className="cat-rule absolute inset-x-0 bottom-0 h-px" />
+    </div>
+  );
 
   const cartLabels = {
     ...c.cart,
@@ -74,39 +112,33 @@ export default async function CollectionsPage({
         </nav>
 
         <div className="mt-16 space-y-24 md:mt-20 md:space-y-32">
-          {sections.map(({ category, name, packs }, s) => (
-            <section key={category} id={category} aria-labelledby={`${category}-title`} className="scroll-mt-28">
-              <div data-reveal className="cat-head relative flex items-baseline gap-5 pb-5">
-                <h2
-                  id={`${category}-title`}
-                  className="monument text-[clamp(1.5rem,2.8vw,2.1rem)] text-ivoire"
-                >
-                  {name}
-                </h2>
-                <span className="font-display text-sm tracking-[0.2em] text-or/70">
-                  {String(packs.length).padStart(2, "0")}
-                </span>
-                {/* The rule draws itself out from the title. */}
-                <span aria-hidden className="cat-rule absolute inset-x-0 bottom-0 h-px" />
-              </div>
-
-              <div className="mt-10 grid gap-x-8 gap-y-16 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-10">
-                {packs.map((pack, i) => (
-                  <PackCard
-                    key={pack.id}
-                    name={pack.name}
-                    description={pack.description}
-                    featured={pack.featured}
-                    variants={pack.variants}
-                    labels={labels}
-                    priority={s === 0 && i < 3}
-                    composable={pack.composable}
-                    index={i}
-                  />
+          {rows.map((row, r) =>
+            row.length === 1 ? (
+              <section
+                key={row[0].category}
+                id={row[0].category}
+                aria-labelledby={`${row[0].category}-title`}
+                className="scroll-mt-28"
+              >
+                {head(row[0].category, row[0].name, row[0].packs.length)}
+                <div className="mt-10 grid gap-x-8 gap-y-16 sm:grid-cols-2 lg:grid-cols-3 lg:gap-x-10">
+                  {row[0].packs.map((pack, i) => card(pack, i, r === 0 && i < 3))}
+                </div>
+              </section>
+            ) : (
+              <div
+                key={row.map((r) => r.category).join("+")}
+                className="grid gap-x-8 gap-y-24 sm:grid-cols-2 md:gap-y-32 lg:grid-cols-3 lg:gap-x-10"
+              >
+                {row.map(({ category, name, packs }, i) => (
+                  <section key={category} id={category} aria-labelledby={`${category}-title`} className="scroll-mt-28">
+                    {head(category, name, packs.length)}
+                    <div className="mt-10">{card(packs[0], i, r === 0)}</div>
+                  </section>
                 ))}
               </div>
-            </section>
-          ))}
+            ),
+          )}
         </div>
       </Section>
 

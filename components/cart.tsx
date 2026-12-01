@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { dealTotal, type Deal } from "@/lib/deals";
 import { whatsappLink } from "@/lib/site";
 
 export type CartItem = {
@@ -21,6 +22,9 @@ export type CartItem = {
   /** In MAD; null is "price on request". */
   price: number | null;
   qty: number;
+  /** The pack it belongs to, so its quantity offers count every flavour together. */
+  packId?: number;
+  deals?: Deal[];
 };
 
 export type CartLabels = {
@@ -46,6 +50,10 @@ export type CartLabels = {
   messageLine: string;
   messageTotal: string;
   messageTotalOnRequest: string;
+  /** "{pack}" is the pack name. */
+  promo: string;
+  /** "{pack}" and "{amount}" are filled in. */
+  messagePromo: string;
 };
 
 const STORAGE_KEY = "dar-tawil:cart";
@@ -151,16 +159,37 @@ function itemName(item: CartItem) {
   return item.size ? `${item.name} (${item.size})` : item.name;
 }
 
+/**
+ * What each pack's quantity offers take off: the pieces of one pack are
+ * counted together, whatever their flavour, and paid the cheapest way.
+ */
+function promos(items: CartItem[]) {
+  const groups = Map.groupBy(
+    items.filter((i) => i.packId !== undefined && i.deals?.length && i.price !== null),
+    (i) => i.packId!,
+  );
+  return [...groups.values()]
+    .map((lines) => {
+      const n = lines.reduce((s, i) => s + i.qty, 0);
+      const regular = lines.reduce((s, i) => s + i.price! * i.qty, 0);
+      const amount = regular - dealTotal(n, regular / n, lines[0].deals!);
+      return { pack: lines[0].name, amount: Math.round(amount * 100) / 100 };
+    })
+    .filter((p) => p.amount > 0);
+}
+
 function summary(items: CartItem[]) {
   const pieces = items.reduce((n, i) => n + i.qty, 0);
-  const total = items.reduce((n, i) => n + (i.price ?? 0) * i.qty, 0);
+  const discounts = promos(items);
+  const total =
+    items.reduce((n, i) => n + (i.price ?? 0) * i.qty, 0) - discounts.reduce((n, p) => n + p.amount, 0);
   const onRequest = items.some((i) => i.price === null);
-  return { pieces, total, onRequest };
+  return { pieces, total, onRequest, discounts };
 }
 
 /** The one message sent to WhatsApp once the visitor is done shopping. */
 export function composeOrder(labels: CartLabels, items: CartItem[]) {
-  const { total, onRequest } = summary(items);
+  const { total, onRequest, discounts } = summary(items);
   const lines = items
     .map((i) =>
       labels.messageLine
@@ -170,6 +199,11 @@ export function composeOrder(labels: CartLabels, items: CartItem[]) {
           "{price}",
           i.price === null ? labels.priceOnRequest : formatPrice(labels, i.price * i.qty),
         ),
+    )
+    .concat(
+      discounts.map((p) =>
+        labels.messagePromo.replace("{pack}", p.pack).replace("{amount}", formatPrice(labels, p.amount)),
+      ),
     )
     .join("\n");
   const totalLine = (onRequest ? labels.messageTotalOnRequest : labels.messageTotal).replace(
@@ -222,7 +256,7 @@ function CartDrawer({
   onClose: () => void;
 }) {
   const { items, setQty, remove, clear } = useCart();
-  const { total, onRequest } = summary(items);
+  const { total, onRequest, discounts } = summary(items);
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -310,6 +344,16 @@ function CartDrawer({
             </ul>
 
             <div className="border-t border-or/25 px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-5">
+              {discounts.map((p) => (
+                <div key={p.pack} className="mb-2 flex items-baseline justify-between gap-4">
+                  <span className="text-[0.74rem] uppercase tracking-[0.2em] text-or/80">
+                    {labels.promo.replace("{pack}", p.pack)}
+                  </span>
+                  <span key={p.amount} className="price-in font-display text-[1.05rem] text-or-profond">
+                    −{formatPrice(labels, p.amount)}
+                  </span>
+                </div>
+              ))}
               <div className="flex items-baseline justify-between gap-4">
                 <span className="text-[0.74rem] uppercase tracking-[0.2em] text-or/80">{labels.total}</span>
                 <span className="font-display text-[1.45rem] text-or-profond">{formatPrice(labels, total)}</span>

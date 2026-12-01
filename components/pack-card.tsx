@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 import type { PackVariant } from "@/lib/catalog";
+import { dealTotal, type Deal } from "@/lib/deals";
 import { QtyStepper, useCart } from "@/components/cart";
 
 export type PackCardLabels = {
@@ -12,6 +13,10 @@ export type PackCardLabels = {
   sizeLabel: string;
   /** The word over the flavour name on a composed pack ("Parfum"). */
   flavourLabel: string;
+  /** Over the quantity offers ("Offre"). */
+  dealLabel: string;
+  /** One offer: "{qty} pour {price}". */
+  dealFormat: string;
   addToCart: string;
   added: string;
   quantity: string;
@@ -30,6 +35,8 @@ const priceNumber = new Intl.NumberFormat("fr-FR");
  * per flavour, and the flavour on screen is the one added to the basket.
  */
 export function PackCard({
+  packId,
+  deals = [],
   name,
   description,
   featured,
@@ -39,6 +46,8 @@ export function PackCard({
   priority,
   index = 0,
 }: {
+  packId?: number;
+  deals?: readonly Deal[];
   name: string;
   description: string;
   featured: boolean;
@@ -58,10 +67,13 @@ export function PackCard({
   const sizeName = variant.label;
   const fullName = sizeName ? `${name} (${sizeName})` : name;
 
-  const price =
-    variant.price === null
-      ? labels.priceOnRequest
-      : labels.priceFormat.replace("{price}", priceNumber.format(variant.price));
+  const fmt = (n: number) => labels.priceFormat.replace("{price}", priceNumber.format(n));
+  const offers = variant.price === null ? [] : deals;
+  // With offers, the figure follows the quantity: two tablettes show 250, not 130.
+  const shownQty = offers.length ? qty : 1;
+  const regular = variant.price === null ? null : variant.price * shownQty;
+  const total = variant.price === null ? null : dealTotal(shownQty, variant.price, offers);
+  const price = total === null ? labels.priceOnRequest : fmt(total);
 
   // Flip the button to "added" for a moment, then reset the quantity.
   useEffect(() => {
@@ -77,7 +89,7 @@ export function PackCard({
   }
 
   function addToCart() {
-    add({ id: variant.id, name, size: sizeName, price: variant.price }, qty);
+    add({ id: variant.id, name, size: sizeName, price: variant.price, packId, deals: [...deals] }, qty);
     setQty(1);
     setJustAdded(true);
   }
@@ -149,6 +161,30 @@ export function PackCard({
           </div>
         ) : null}
 
+        {offers.length ? (
+          <div className="mt-5">
+            <p className="text-[0.7rem] uppercase tracking-[0.2em] text-or/80">{labels.dealLabel}</p>
+            <ul className="mt-2.5 flex flex-wrap gap-2">
+              {offers.map((d) => (
+                <li key={d.qty}>
+                  <button
+                    type="button"
+                    onClick={() => setQty(d.qty)}
+                    aria-pressed={qty === d.qty}
+                    className={`min-h-9 border px-3 text-[0.8rem] tracking-[0.04em] transition-colors duration-300 ${
+                      qty === d.qty
+                        ? "border-or bg-or/10 text-or-profond"
+                        : "border-or/35 border-dashed text-ivoire/75 hover:border-or hover:text-or-profond"
+                    }`}
+                  >
+                    {labels.dealFormat.replace("{qty}", String(d.qty)).replace("{price}", fmt(d.price))}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         <div className="mt-auto pt-6">
         <div className="flex items-center justify-between gap-4 border-t border-or/22 pt-5">
           <p
@@ -163,6 +199,9 @@ export function PackCard({
             <span key={price} className="price-in inline-block">
               {price}
             </span>
+            {regular !== null && total !== null && regular > total ? (
+              <s className="ms-2.5 text-[0.95rem] text-ivoire/45">{fmt(regular)}</s>
+            ) : null}
           </p>
           <QtyStepper
             value={qty}

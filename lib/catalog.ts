@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "@/lib/gestion/db";
+import { readDeals, type Deal } from "@/lib/deals";
 import type { Locale } from "@/lib/locales";
 
 /**
@@ -31,6 +32,8 @@ export type Pack = {
   featured: boolean;
   /** The visitor sets a quantity per variant (macarons) instead of picking one. */
   composable: boolean;
+  /** Quantity offers counted over the whole pack (2 for 250…); empty for none. */
+  deals: Deal[];
   name: string;
   description: string;
   variants: PackVariant[];
@@ -53,7 +56,7 @@ export const imageUrl = (img: { id: number; src: string | null }) => img.src ?? 
  */
 export async function getCatalog(lang: Locale): Promise<Pack[]> {
   const [packs, variants, images] = await Promise.all([
-    sql<({ id: number; category: Category; featured: boolean; composable: boolean } & Texts)[]>`
+    sql<({ id: number; category: Category; featured: boolean; composable: boolean; deals: unknown } & Texts)[]>`
       select * from catalog_packs where visible order by featured desc, position, id`,
     sql<({ id: number; pack_id: number; price: number | null } & LabelTexts)[]>`
       select v.* from catalog_variants v join catalog_packs p on p.id = v.pack_id
@@ -73,6 +76,7 @@ export async function getCatalog(lang: Locale): Promise<Pack[]> {
       category: p.category,
       featured: p.featured,
       composable: p.composable,
+      deals: readDeals(p.deals),
       name: localized(p, "name", lang),
       description: localized(p, "description", lang),
       variants: (variantsOf.get(p.id) ?? [])

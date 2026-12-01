@@ -166,6 +166,8 @@ export const en: Dictionary = {
     flavourLabel: "Flavour",
     addToCart: "Add to basket",
     added: "Added",
+    dealLabel: "Offer",
+    dealFormat: "{qty} for {price}",
     slider: { prev: "Previous photo", next: "Next photo", photo: "Photo {n} of {total}" },
     cart: {
       open: "View basket",
@@ -184,6 +186,8 @@ export const en: Dictionary = {
       count: "{n} item(s)",
       message: "Hello, I would like to order:\n{lines}\n\n{total}",
       messageLine: "• {qty} × {pack} — {price}",
+      promo: "{pack} offer",
+      messagePromo: "{pack} offer: −{amount}",
       messageTotal: "Total: {total}",
       messageTotalOnRequest: "Total: {total} (+ price-on-request items)",
     },

@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/gestion/auth";
 import { sql } from "@/lib/gestion/db";
 import { checked, handle, id, InputError, number, text, type FormState } from "@/lib/gestion/form";
 import { fill } from "@/lib/gestion/i18n";
+import { parseDeals } from "@/lib/deals";
 
 /*
  * The public Collections page, edited from /gestion/admin/collections.
@@ -148,6 +149,8 @@ export async function savePack(_: FormState, fd: FormData): Promise<FormState> {
   return handle(async (t) => {
     const packId = id(fd);
     const cat = await category(fd, t.field.category);
+    const deals = parseDeals(String(fd.get("deals") ?? ""));
+    if (!deals) throw new InputError("deals");
     const values = {
       ...texts(fd, "name"),
       name_fr: text(fd, "name_fr", { required: true, label: t.field.packName })!,
@@ -156,6 +159,7 @@ export async function savePack(_: FormState, fd: FormData): Promise<FormState> {
       featured: checked(fd, "featured"),
       composable: checked(fd, "composable"),
       visible: checked(fd, "visible"),
+      deals: sql.json(deals),
     };
     const rows = await sql`update catalog_packs set ${sql(values)} where id = ${packId}`;
     if (!rows.count) throw new InputError("missing");
