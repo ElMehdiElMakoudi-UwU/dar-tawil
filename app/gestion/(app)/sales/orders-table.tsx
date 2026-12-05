@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { dayLabel, mad, qty } from "@/lib/gestion/format";
+import { Fragment } from "react";
+import { dayLabel, mad, qty, longDayLabel } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
 import type { SaleRow } from "@/lib/gestion/queries";
@@ -7,14 +8,29 @@ import { deleteSale, setOrderPaid } from "../../actions";
 import { ActionButton } from "../../_components/forms";
 import { Paid } from "../../_components/ui";
 
-/** Sales grouped by order. Profit and delete only render for admins. */
-export async function OrdersTable({ rows, isAdmin }: { rows: SaleRow[]; isAdmin: boolean }) {
+/**
+ * Sales grouped by order. With byDay, orders are also grouped under a heading
+ * row per date with that day's total. Profit and delete only render for admins.
+ */
+export async function OrdersTable({ rows, isAdmin, byDay = false }: { rows: SaleRow[]; isAdmin: boolean; byDay?: boolean }) {
   const [lang, t] = await Promise.all([getLang(), getT()]);
   const orders = new Map<string, SaleRow[]>();
   for (const r of rows) orders.set(r.order_no, [...(orders.get(r.order_no) ?? []), r]);
 
+  // Rows come sorted by date, so orders of one day sit together.
+  const days = new Map<string, { total: number; profit: number; orders: Set<string> }>();
+  for (const r of rows) {
+    const d = days.get(r.date) ?? { total: 0, profit: 0, orders: new Set<string>() };
+    d.total += r.total;
+    d.profit += r.profit ?? 0;
+    d.orders.add(r.order_no);
+    days.set(r.date, d);
+  }
+  const cols = isAdmin ? 7 : 6;
+
   let total = 0;
   let profit = 0;
+  let lastDay: string | null = null;
 
   return (
     <div className="g-table-wrap">
@@ -38,8 +54,22 @@ export async function OrdersTable({ rows, isAdmin }: { rows: SaleRow[]; isAdmin:
             const paid = lines.every((l) => l.paid);
             total += orderTotal;
             profit += orderProfit;
+            const day = byDay && first.date !== lastDay ? days.get(first.date) : undefined;
+            lastDay = first.date;
             return (
-              <tr key={no}>
+              <Fragment key={no}>
+              {day && (
+                <tr className="g-day-row">
+                  <td colSpan={3}>
+                    <span className="font-semibold first-letter:uppercase inline-block">{longDayLabel(first.date, lang)}</span>
+                    <span className="g-muted text-xs"> · {fill(t.orders.count, { n: day.orders.size })}</span>
+                  </td>
+                  <td className={`num font-semibold ${day.total < 0 ? "g-neg" : ""}`}>{mad(day.total)}</td>
+                  {isAdmin && <td className={`num ${day.profit < 0 ? "g-neg" : ""}`}>{mad(day.profit)}</td>}
+                  <td colSpan={cols - (isAdmin ? 5 : 4)} />
+                </tr>
+              )}
+              <tr>
                 <td className="whitespace-nowrap">
                   <Link href={`/gestion/sales/${no}`} className="font-medium underline decoration-[var(--g-line)] underline-offset-4">
                     {no}
@@ -116,6 +146,7 @@ export async function OrdersTable({ rows, isAdmin }: { rows: SaleRow[]; isAdmin:
                   )}
                 </td>
               </tr>
+              </Fragment>
             );
           })}
         </tbody>

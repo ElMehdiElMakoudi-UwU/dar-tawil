@@ -318,6 +318,9 @@ const fr = {
   sales: {
     unpaidMad: "Impayé (MAD)",
     noSales: "Aucune vente ce mois-ci.",
+    calendar: "Ventes par jour",
+    calendarHint: "Touchez un jour pour n’afficher que ses ventes.",
+    wholeMonth: "← Tout le mois",
     newSub: "Une commande peut contenir plusieurs produits. Les prix se remplissent depuis la liste des produits et restent modifiables.",
     left: "{qty} {unit} restant(s)",
     addAnother: "+ Ajouter un autre produit",
@@ -1584,6 +1587,9 @@ const ar: Dict = {
   sales: {
     unpaidMad: "غير مؤدى (درهم)",
     noSales: "لا مبيعات هذا الشهر.",
+    calendar: "المبيعات حسب اليوم",
+    calendarHint: "انقر على يوم لعرض مبيعاته فقط.",
+    wholeMonth: "→ الشهر كاملًا",
     newSub: "يمكن أن تضم الطلبية عدة منتجات. تُملأ الأثمنة من قائمة المنتجات ويمكن تعديلها.",
     left: "متبقٍّ {qty} {unit}",
     addAnother: "+ إضافة منتج آخر",

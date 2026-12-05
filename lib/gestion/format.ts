@@ -56,6 +56,19 @@ export function dayLabel(date: string, lang: Lang) {
   return utc(date).toLocaleDateString(dateLocale[lang], { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
+/** "samedi 28 septembre" — a day heading. */
+export function longDayLabel(date: string, lang: Lang) {
+  return utc(date).toLocaleDateString(dateLocale[lang], { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+}
+
+/** Short weekday names, Monday first ("lun.", "mar."…). */
+export function weekdayNames(lang: Lang) {
+  // 2024-01-01 was a Monday.
+  return Array.from({ length: 7 }, (_, i) =>
+    new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(dateLocale[lang], { weekday: "short", timeZone: "UTC" }),
+  );
+}
+
 /** "28 sept. 2026" */
 export function dateLabel(date: string, lang: Lang) {
   return utc(date).toLocaleDateString(dateLocale[lang], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
