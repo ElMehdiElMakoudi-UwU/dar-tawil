@@ -352,6 +352,9 @@ const fr = {
     cashReceived: "Espèces reçues",
     charge: "Encaisser {amount} MAD",
     pickVariant: "Quel prix pour {name} ?",
+    saleDate: "Date de la vente",
+    backdated: "Cette vente sera enregistrée au {date}, pas aujourd’hui.",
+    backToToday: "Revenir à aujourd’hui",
   },
 
   products: {
@@ -1621,6 +1624,9 @@ const ar: Dict = {
     cashReceived: "النقد المستلم",
     charge: "تحصيل {amount} درهم",
     pickVariant: "أيّ ثمن لـ {name}؟",
+    saleDate: "تاريخ البيع",
+    backdated: "سيُسجَّل هذا البيع بتاريخ {date}، وليس اليوم.",
+    backToToday: "العودة إلى اليوم",
   },
 
   products: {

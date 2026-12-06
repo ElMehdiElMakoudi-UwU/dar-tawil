@@ -1,10 +1,10 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
-import { mad, qty as fmtQty } from "@/lib/gestion/format";
+import { longDayLabel, mad, qty as fmtQty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { createSale } from "../../actions";
-import { useT } from "../../_components/i18n";
+import { useLang, useT } from "../../_components/i18n";
 
 type Product = {
   id: number; sku: string; name: string; category: string | null; price: number; in_stock: number; unit: string;
@@ -48,14 +48,18 @@ export function Till({
   channel,
   payments,
   today,
+  canBackdate = false,
 }: {
   products: Product[];
   customers: string[];
   channel: string;
   payments: string[];
   today: string;
+  /** Admins can record a sale on an earlier day, for sales that weren't keyed in on the day. */
+  canBackdate?: boolean;
 }) {
   const t = useT();
+  const lang = useLang();
   const [state, run, pending] = useActionState(createSale, undefined);
   const [lines, setLines] = useState<Line[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -66,6 +70,9 @@ export function Till({
   const [paid, setPaid] = useState(true);
   const [tendered, setTendered] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // Kept between sales, so a whole missed day can be keyed in one after another.
+  const [saleDate, setSaleDate] = useState(today);
+  const backdated = canBackdate && saleDate !== today;
   const charged = useRef<Omit<Receipt, "message"> | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -143,7 +150,7 @@ export function Till({
       return;
     }
     const fd = new FormData();
-    fd.set("date", today);
+    fd.set("date", canBackdate && saleDate ? saleDate : today);
     fd.set("channel", channel);
     fd.set("payment", payment);
     fd.set("customer", customer);
@@ -270,6 +277,29 @@ export function Till({
             </button>
           )}
         </div>
+
+        {canBackdate && (
+          <div className="space-y-1">
+            <label className="block">
+              <span className="g-label">{t.pos.saleDate}</span>
+              <input
+                className="g-input"
+                type="date"
+                max={today}
+                value={saleDate}
+                onChange={(e) => setSaleDate(e.target.value || today)}
+              />
+            </label>
+            {backdated && (
+              <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs text-[var(--g-bad)]" role="status">
+                <span>{fill(t.pos.backdated, { date: longDayLabel(saleDate, lang) })}</span>
+                <button type="button" className="underline" onClick={() => setSaleDate(today)}>
+                  {t.pos.backToToday}
+                </button>
+              </p>
+            )}
+          </div>
+        )}
 
         {receipt && !lines.length ? (
           <div className="g-panel space-y-2 text-center" role="status">

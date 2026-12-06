@@ -28,6 +28,7 @@ export default async function PosPage() {
           channel={channel}
           payments={lists.payment}
           today={today()}
+          canBackdate={user.role === "admin"}
         />
       ) : (
         <Empty>
