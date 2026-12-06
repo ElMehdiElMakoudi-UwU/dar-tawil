@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser } from "@/lib/gestion/auth";
+import { requireAdmin } from "@/lib/gestion/auth";
 import { dayLabel, mad, parseMonth, qty, today } from "@/lib/gestion/format";
 import { getLang, getT } from "@/lib/gestion/lang";
 import { getAdjustments, getProducts } from "@/lib/gestion/queries";
@@ -14,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function StockPage({ searchParams }: PageProps<"/gestion/stock">) {
-  const user = await requireUser();
+  const user = await requireAdmin();
   const isAdmin = user.role === "admin";
   const month = parseMonth((await searchParams).month);
   const [rows, products, lang, t] = await Promise.all([getAdjustments(month), getProducts({ activeOnly: true }), getLang(), getT()]);

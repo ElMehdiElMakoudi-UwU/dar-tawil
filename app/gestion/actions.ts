@@ -677,7 +677,7 @@ function altUnit(fd: FormData, t: Dict) {
  * admins see their value or remove them.
  */
 export async function createAdjustment(_: FormState, fd: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await requireAdmin();
   return handle(async (t) => {
     const reason = oneOf(fd, "reason", adjustReasons, t.field.reason);
     const productId = id(fd, "product_id");

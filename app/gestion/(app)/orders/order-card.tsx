@@ -105,7 +105,7 @@ export async function OrderCard({ o, late, isAdmin }: { o: Order; late?: boolean
           rest != null && rest > 0 && <span className="g-badge g-badge-bad tabular-nums">{fill(t.prep.rest, { amount: mad(rest) })}</span>
         )}
         {o.payment && <span className="g-muted text-xs">{o.payment}</span>}
-        {o.sale_no && (
+        {o.sale_no && isAdmin && (
           <Link href={`/gestion/sales?month=${(o.sale_date ?? o.due_date).slice(0, 7)}`} className="g-muted text-xs underline underline-offset-2">
             {fill(t.prep.saleLink, { no: o.sale_no })}
           </Link>
