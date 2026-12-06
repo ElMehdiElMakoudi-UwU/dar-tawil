@@ -110,10 +110,15 @@ function passwordField(fd: FormData, key = "password") {
 
 /* ── sales ────────────────────────────────────────────────────────── */
 
-/** The fields shared by "New sale" and "Edit sale". */
-function saleFields(fd: FormData, t: Dict) {
+/**
+ * The fields shared by "New sale" and "Edit sale". Only admins choose the
+ * day (to record a sale that wasn't keyed in on the day); a staff sale is
+ * always dated today, whatever date the form sends, so a till left open past
+ * midnight still saves on the right day.
+ */
+function saleFields(fd: FormData, t: Dict, role: string) {
   return {
-    day: date(fd, "date", t.field.date),
+    day: role === "admin" ? date(fd, "date", t.field.date) : today(),
     customerName: text(fd, "customer"),
     channel: text(fd, "channel"),
     payment: text(fd, "payment"),
@@ -136,7 +141,7 @@ export async function createSale(_: FormState, fd: FormData): Promise<FormState>
   const user = await requireUser();
   let orderNo: string | undefined;
   const result = await handle(async (t) => {
-    const f = saleFields(fd, t);
+    const f = saleFields(fd, t, user.role);
     orderNo = await sql.begin(async (tx) =>
       insertSale(tx, { ...f, customerId: await customerId(tx, f.customerName), userId: user.id }),
     );
@@ -155,7 +160,7 @@ export async function updateSale(_: FormState, fd: FormData): Promise<FormState>
   const user = await requireUser();
   const no = text(fd, "order_no", { required: true })!;
   const result = await handle(async (t) => {
-    const f = saleFields(fd, t);
+    const f = saleFields(fd, t, user.role);
     await sql.begin(async (tx) => {
       const lines = await tx<{ id: number; date: string; created_by: number | null; return_of: number | null; product_id: number }[]>`
         select id, date, created_by, return_of, product_id from sales where order_no = ${no} for update

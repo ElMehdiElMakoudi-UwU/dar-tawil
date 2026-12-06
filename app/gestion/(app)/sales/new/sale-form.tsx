@@ -1,10 +1,10 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { mad } from "@/lib/gestion/format";
+import { longDayLabel, mad } from "@/lib/gestion/format";
 import { createSale, updateSale } from "../../../actions";
 import { Message, Submit, useSubmit } from "../../../_components/forms";
-import { useT } from "../../../_components/i18n";
+import { useLang, useT } from "../../../_components/i18n";
 import { blankLine, LineEditor, linesTotal, toLine, type Line, type Product } from "../line-editor";
 
 type SavedSale = {
@@ -20,6 +20,7 @@ export function SaleForm({
   payments,
   today,
   sale,
+  canPickDate = false,
 }: {
   products: Product[];
   customers: string[];
@@ -27,8 +28,11 @@ export function SaleForm({
   payments: string[];
   today: string;
   sale?: SavedSale;
+  /** Admins only: staff sales are always dated today (checked again on the server). */
+  canPickDate?: boolean;
 }) {
   const t = useT();
+  const lang = useLang();
   const [state, run, pending] = useActionState(sale ? updateSale : createSale, undefined);
   const onSubmit = useSubmit(run);
   const [lines, setLines] = useState<Line[]>(() => (sale ? sale.lines.map(toLine) : [blankLine()]));
@@ -49,7 +53,14 @@ export function SaleForm({
       <div className="g-card grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="block">
           <span className="g-label">{t.common.date}</span>
-          <input className="g-input" type="date" name="date" defaultValue={today} required />
+          {canPickDate ? (
+            <input className="g-input" type="date" name="date" defaultValue={today} required />
+          ) : (
+            <>
+              <input type="hidden" name="date" value={today} />
+              <span className="g-input block cursor-default opacity-70">{longDayLabel(today, lang)}</span>
+            </>
+          )}
         </label>
         <label className="block">
           <span className="g-label">{t.common.customerOptional}</span>

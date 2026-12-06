@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: PageProps<"/gestion/sales/[no
 
 /** The save re-checks who may edit what (updateSale); this page just offers the form. */
 export default async function EditSalePage({ params }: PageProps<"/gestion/sales/[no]/edit">) {
-  await requireUser();
+  const user = await requireUser();
   const sale = await getSale(decodeURIComponent((await params).no));
   if (!sale || sale.return_of_no) notFound();
   const [t, products, customers, lists] = await Promise.all([getT(), getProducts(), getCustomers(), getLists()]);
@@ -37,6 +37,7 @@ export default async function EditSalePage({ params }: PageProps<"/gestion/sales
         channels={lists.channel}
         payments={lists.payment}
         today={sale.date}
+        canPickDate={user.role === "admin"}
         sale={{
           no: sale.no,
           customer: sale.customer,

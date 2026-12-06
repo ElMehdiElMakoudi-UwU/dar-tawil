@@ -26,6 +26,7 @@ export default async function NewSalePage() {
           channels={lists.channel}
           payments={lists.payment}
           today={today()}
+          canPickDate={user.role === "admin"}
         />
       ) : (
         <Empty>
