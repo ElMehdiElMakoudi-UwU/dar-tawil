@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/gestion/auth";
+import { requireAdmin } from "@/lib/gestion/auth";
 import { today } from "@/lib/gestion/format";
 import { getCustomers, getLists, getProducts } from "@/lib/gestion/queries";
 import { getT } from "@/lib/gestion/lang";
@@ -11,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function NewSalePage() {
-  const user = await requireUser();
+  const user = await requireAdmin();
   const t = await getT();
   const [products, customers, lists] = await Promise.all([getProducts({ activeOnly: true }), getCustomers(), getLists()]);
 

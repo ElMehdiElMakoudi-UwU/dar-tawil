@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/gestion/auth";
 import { dateLabel, mad, monthOf, qty, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
@@ -15,6 +16,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function TodayPage() {
   const user = await requireUser();
+  // Staff have no dashboard: they land on the till.
+  if (user.role !== "admin") redirect("/gestion/pos");
   const [lang, t] = await Promise.all([getLang(), getT()]);
   const day = today();
   const [summary, sales, products, open] = await Promise.all([

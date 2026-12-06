@@ -35,9 +35,11 @@ export default async function SalePage({ params }: PageProps<"/gestion/sales/[no
         title={fill(isReturn ? t.sale.returnTitle : t.sale.title, { no: sale.no })}
         sub={`${dateLabel(sale.date, lang)} · ${sale.created_by ?? "—"}${sale.channel ? ` · ${sale.channel}` : ""}`}
       >
-        <Link href="/gestion/sales" className="g-btn g-btn-ghost">
-          {t.sale.back}
-        </Link>
+        {isAdmin && (
+          <Link href="/gestion/sales" className="g-btn g-btn-ghost">
+            {t.sale.back}
+          </Link>
+        )}
         {editable && (
           <Link href={`/gestion/sales/${sale.no}/edit`} className="g-btn g-btn-ghost">
             {t.common.edit}

@@ -12,7 +12,8 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
 
   // Daily work first, then stock; the admin-only sections follow. Sub-menus
   // gather pages that belong to one job, so the top level stays short.
-  const sections: NavSection[] = [
+  // Staff only work the till, the orders to prepare and the customers.
+  const sections: NavSection[] = isAdmin ? [
     {
       label: t.nav.secDaily,
       items: [
@@ -51,6 +52,15 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
               : []),
           ],
         },
+      ],
+    },
+  ] : [
+    {
+      label: t.nav.secDaily,
+      items: [
+        { href: "/gestion/pos", label: t.nav.till, icon: "till" },
+        { href: "/gestion/orders", label: t.nav.orders, icon: "orders", badge: due },
+        { href: "/gestion/customers", label: t.nav.customers, icon: "users" },
       ],
     },
   ];
@@ -105,7 +115,7 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
   }
 
   const quick: QuickAction[] = [
-    { href: "/gestion/sales/new", label: t.nav.newSale, icon: "plus" },
+    ...(isAdmin ? [{ href: "/gestion/sales/new", label: t.nav.newSale, icon: "plus" as const }] : []),
     { href: "/gestion/pos", label: t.nav.till, icon: "till" },
     { href: "/gestion/orders/new", label: t.nav.newOrder, icon: "orders" },
   ];

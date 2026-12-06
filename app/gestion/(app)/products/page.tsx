@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser } from "@/lib/gestion/auth";
+import { requireAdmin } from "@/lib/gestion/auth";
 import { mad, pct, qty } from "@/lib/gestion/format";
 import { getLists, getProducts, getProductsAdmin, type StaffProduct } from "@/lib/gestion/queries";
 import { getT } from "@/lib/gestion/lang";
@@ -24,7 +24,7 @@ async function Status({ p }: { p: StaffProduct }) {
 }
 
 export default async function ProductsPage() {
-  const user = await requireUser();
+  const user = await requireAdmin();
   return user.role === "admin" ? <AdminProducts /> : <StaffProducts />;
 }
 

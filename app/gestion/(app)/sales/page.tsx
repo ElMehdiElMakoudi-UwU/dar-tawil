@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser } from "@/lib/gestion/auth";
+import { requireAdmin } from "@/lib/gestion/auth";
 import { longDayLabel, mad, parseMonth } from "@/lib/gestion/format";
 import { getSales } from "@/lib/gestion/queries";
 import { getLang, getT } from "@/lib/gestion/lang";
@@ -13,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function SalesPage({ searchParams }: PageProps<"/gestion/sales">) {
-  const user = await requireUser();
+  const user = await requireAdmin();
   const [lang, t] = await Promise.all([getLang(), getT()]);
   const params = await searchParams;
   const month = parseMonth(params.month);
