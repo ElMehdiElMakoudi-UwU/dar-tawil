@@ -31,8 +31,8 @@ export default async function TodayPage() {
   return (
     <>
       <PageHeader title={fill(t.today.hello, { name: user.name.split(" ")[0] })} sub={dateLabel(day, lang)}>
-        <Link href="/gestion/sales/new" className="g-btn">
-          {t.common.newSaleBtn}
+        <Link href="/gestion/pos" className="g-btn">
+          {t.nav.till}
         </Link>
       </PageHeader>
 

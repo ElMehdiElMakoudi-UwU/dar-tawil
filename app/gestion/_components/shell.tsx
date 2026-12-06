@@ -37,7 +37,7 @@ function flatten(sections: NavSection[]): Entry[] {
   );
 }
 
-/** The longest menu link that prefixes the path wins, so /sales/new lights "New sale", not "Sales". */
+/** The longest menu link that prefixes the path wins, so /orders/new lights "New order", not "Orders". */
 function currentHref(pathname: string, entries: Entry[]) {
   return entries
     .map((e) => e.href)

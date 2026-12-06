@@ -38,8 +38,8 @@ export default async function SalesPage({ searchParams }: PageProps<"/gestion/sa
     <>
       <PageHeader title={t.nav.sales}>
         <MonthNav month={month} path="/gestion/sales" />
-        <Link href="/gestion/sales/new" className="g-btn">
-          {t.common.newSaleBtn}
+        <Link href="/gestion/pos" className="g-btn">
+          {t.nav.till}
         </Link>
       </PageHeader>
 

@@ -24,7 +24,6 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
           label: t.nav.groupSales,
           icon: "receipt",
           children: [
-            { href: "/gestion/sales/new", label: t.nav.newSale },
             { href: "/gestion/orders/new", label: t.nav.newOrder },
             { href: "/gestion/sales", label: t.nav.salesHistory },
           ],
@@ -105,7 +104,6 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
   }
 
   const quick: QuickAction[] = [
-    { href: "/gestion/sales/new", label: t.nav.newSale, icon: "plus" },
     { href: "/gestion/pos", label: t.nav.till, icon: "till" },
     { href: "/gestion/orders/new", label: t.nav.newOrder, icon: "orders" },
   ];

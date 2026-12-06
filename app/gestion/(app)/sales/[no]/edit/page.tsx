@@ -6,7 +6,7 @@ import { fill } from "@/lib/gestion/i18n";
 import { getT } from "@/lib/gestion/lang";
 import { getCustomers, getLists, getProducts, getSale } from "@/lib/gestion/queries";
 import { PageHeader } from "../../../../_components/ui";
-import { SaleForm } from "../../new/sale-form";
+import { SaleForm } from "./sale-form";
 
 export async function generateMetadata({ params }: PageProps<"/gestion/sales/[no]/edit">): Promise<Metadata> {
   return { title: fill((await getT()).sale.editTitle, { no: decodeURIComponent((await params).no) }) };

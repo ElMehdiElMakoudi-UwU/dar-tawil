@@ -39,7 +39,7 @@ const OTHER = "\u0000other";
 
 /**
  * Counter till: tap a product to add it, adjust the basket, pick how it was
- * paid, charge. Saves through the same createSale action as "New sale", so
+ * paid, charge. Saves through createSale (the only way to record a new sale), so
  * orders, stock and reports stay in one place.
  */
 export function Till({

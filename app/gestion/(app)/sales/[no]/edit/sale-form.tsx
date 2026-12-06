@@ -2,10 +2,10 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { longDayLabel, mad } from "@/lib/gestion/format";
-import { createSale, updateSale } from "../../../actions";
-import { Message, Submit, useSubmit } from "../../../_components/forms";
-import { useLang, useT } from "../../../_components/i18n";
-import { blankLine, LineEditor, linesTotal, toLine, type Line, type Product } from "../line-editor";
+import { createSale, updateSale } from "../../../../actions";
+import { Message, Submit, useSubmit } from "../../../../_components/forms";
+import { useLang, useT } from "../../../../_components/i18n";
+import { blankLine, LineEditor, linesTotal, toLine, type Line, type Product } from "../../line-editor";
 
 type SavedSale = {
   no: string; customer: string | null; channel: string | null; payment: string | null; paid: boolean;
