@@ -311,6 +311,11 @@ export async function getTolerances() {
 /** Admin: controls closed in the last `days` days with gaps beyond tolerance that were given no reason yet. */
 export async function getUnexplainedGaps(days = 30) {
   await requireAdmin();
+  return unexplainedGapsUnchecked(days);
+}
+
+/** getUnexplainedGaps without the access check: for the weekly email, whose caller checks first. */
+export async function unexplainedGapsUnchecked(days = 30) {
   const lines = await sql<(ControlLine & { control_id: number; label: string })[]>`
     select ${lineCols}, c.label from ${lineFrom}
     where c.status = 'closed' and c.closed_at > now() - make_interval(days => ${days})

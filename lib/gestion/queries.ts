@@ -709,6 +709,11 @@ export async function getPayrollMonth(period: string) {
  */
 export async function cashDays(from: string, to: string) {
   await requireAdmin();
+  return cashDaysUnchecked(from, to);
+}
+
+/** cashDays without the access check: for the weekly email, whose caller checks first. */
+export async function cashDaysUnchecked(from: string, to: string) {
   // Cash that came in per day: sales paid in one go (refunds net out as
   // negative lines), plus deposits and payments on account on the day they
   // were received. A sale paid in several goes counts only through its payments.
@@ -760,6 +765,11 @@ export async function getCash(month: string) {
  */
 export async function getAttention() {
   await requireAdmin();
+  return attentionUnchecked();
+}
+
+/** getAttention without the access check: for the weekly email, whose caller checks first. */
+export async function attentionUnchecked() {
   const now = today();
   const [[r], till] = await Promise.all([
     sql<{ late: number; debtors: number; old_debt: number; unpaid_purchases: number; unpaid_purchases_total: number }[]>`
@@ -772,7 +782,7 @@ export async function getAttention() {
           as unpaid_purchases_total
     `,
     // The last 7 days before today: today's till isn't closed yet.
-    cashDays(new Date(Date.parse(now) - 7 * 86_400_000).toISOString().slice(0, 10), new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10)),
+    cashDaysUnchecked(new Date(Date.parse(now) - 7 * 86_400_000).toISOString().slice(0, 10), new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10)),
   ]);
   const uncounted = till.filter((d) => d.counted == null && d.cash_sales > 0);
   const short = till.filter((d) => d.counted != null && d.counted - d.cash_sales < -0.005);
@@ -823,6 +833,80 @@ export async function getSalesTiming(year: number, month?: number) {
     `,
   ]);
   return { byHour, byWeekday };
+}
+
+/* ── admin: sales totals, staff, target, weekly email ─────────────── */
+
+/** Till sales between two dates (returns net out): revenue, cost of goods, number of sales. */
+export async function getSalesTotals(from: string, to: string) {
+  await requireAdmin();
+  return salesTotalsUnchecked(from, to);
+}
+
+export async function salesTotalsUnchecked(from: string, to: string) {
+  const [r] = await sql<{ revenue: number; cogs: number; tickets: number }[]>`
+    select coalesce(sum(qty * unit_price * (1 - discount_pct / 100)), 0) as revenue, coalesce(sum(qty * unit_cost), 0) as cogs,
+           count(distinct order_no) filter (where return_of is null)::int as tickets
+    from sales where date between ${from} and ${to}
+  `;
+  return r;
+}
+
+/** Who sold what between two dates: by the user who keyed the sale in; returns count against whoever made them. */
+export async function getStaffSales(from: string, to: string) {
+  await requireAdmin();
+  return sql<{ id: number | null; name: string | null; tickets: number; revenue: number; returns: number; on_credit: number }[]>`
+    select u.id, u.name,
+           count(distinct s.order_no) filter (where s.return_of is null)::int as tickets,
+           coalesce(sum(s.qty * s.unit_price * (1 - s.discount_pct / 100)) filter (where s.return_of is null), 0) as revenue,
+           coalesce(-sum(s.qty * s.unit_price * (1 - s.discount_pct / 100)) filter (where s.return_of is not null), 0) as returns,
+           count(distinct s.order_no) filter (where s.return_of is null and not s.paid)::int as on_credit
+    from sales s left join users u on u.id = s.created_by
+    where s.date between ${from} and ${to}
+    group by u.id, u.name
+    order by revenue desc
+  `;
+}
+
+/** The monthly revenue target set in Settings, or null when none is set. */
+export async function getMonthlyTarget() {
+  await requireAdmin();
+  return monthlyTargetUnchecked();
+}
+
+export async function monthlyTargetUnchecked() {
+  const [r] = await sql<{ value: string }[]>`select value from settings where key = 'monthly_target'`;
+  const n = Number(r?.value);
+  return n > 0 ? n : null;
+}
+
+/**
+ * What the weekly email needs beyond the totals and the "to deal with" list.
+ * No access check: only the weekly-report route (secret) and an admin action call it.
+ */
+export async function weekDetailsUnchecked(from: string, to: string) {
+  const [top, [costs], [r]] = await Promise.all([
+    sql<{ name: string; revenue: number }[]>`
+      select p.name, sum(s.qty * s.unit_price * (1 - s.discount_pct / 100)) as revenue
+      from sales s join products p on p.id = s.product_id
+      where s.date between ${from} and ${to}
+      group by p.id, p.name order by revenue desc limit 5
+    `,
+    sql<{ expenses: number; payroll: number }[]>`
+      select (select coalesce(sum(amount), 0) from expenses where date between ${from} and ${to}) as expenses,
+             (select coalesce(sum(amount), 0) from payroll where date between ${from} and ${to}) as payroll
+    `,
+    sql<{ owed: number; low: number }[]>`
+      select (select coalesce(sum(owed), 0) from (${owedSales()}) o) as owed,
+             (select count(*)::int from products p ${stockJoin} where p.active and ${inStock} <= p.reorder_level) as low
+    `,
+  ]);
+  return { top, ...costs, ...r };
+}
+
+/** Active admins: who gets the weekly email, each in their own language. */
+export async function adminRecipientsUnchecked() {
+  return sql<{ email: string; name: string; lang: string }[]>`select email, name, lang from users where role = 'admin' and active order by id`;
 }
 
 /* ── admin: audit log ─────────────────────────────────────────────── */

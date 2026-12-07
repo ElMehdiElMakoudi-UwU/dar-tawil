@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/gestion/auth";
 import { defaultLang, fill, langs, langShort } from "@/lib/gestion/i18n";
 import { getT } from "@/lib/gestion/lang";
-import { getBusiness, getListRows, getUsers, type ListKind } from "@/lib/gestion/queries";
-import { addListItem, createUser, deleteListItem, saveBusiness, updateUser } from "../../../actions";
+import { mailConfigured } from "@/lib/gestion/mail";
+import { getBusiness, getListRows, getMonthlyTarget, getUsers, type ListKind } from "@/lib/gestion/queries";
+import { addListItem, createUser, deleteListItem, saveBusiness, saveTarget, sendWeeklyNow, updateUser } from "../../../actions";
 import { ActionButton, ActionForm, Submit } from "../../../_components/forms";
 import { Field, PageHeader, Section, Select } from "../../../_components/ui";
 
@@ -13,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function SettingsPage() {
   const me = await requireAdmin();
-  const [users, listRows, business, t] = await Promise.all([getUsers(), getListRows(), getBusiness(), getT()]);
+  const [users, listRows, business, target, t] = await Promise.all([getUsers(), getListRows(), getBusiness(), getMonthlyTarget(), getT()]);
   const listLabels: Record<ListKind, string> = t.settings.lists;
   const roles = [
     { value: "staff", label: t.settings.roleStaff },
@@ -94,6 +95,27 @@ export default async function SettingsPage() {
             <Submit>{t.settings.createAccount}</Submit>
           </div>
         </ActionForm>
+      </Section>
+
+      <Section title={t.weekly.settingsTitle}>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ActionForm action={saveTarget} keep className="g-card">
+            <Field label={t.weekly.targetLabel}>
+              <input className="g-input" name="monthly_target" inputMode="decimal" defaultValue={target ?? ""} />
+            </Field>
+            <p className="g-muted mt-2 text-xs">{t.weekly.targetHint}</p>
+            <div className="mt-4">
+              <Submit>{t.weekly.saveTarget}</Submit>
+            </div>
+          </ActionForm>
+          <ActionForm action={sendWeeklyNow} keep className="g-card">
+            <p className="text-sm">{t.weekly.mailHint}</p>
+            {!mailConfigured() && <p className="g-muted mt-2 text-xs">{t.weekly.mailOffHint}</p>}
+            <div className="mt-4">
+              <Submit>{t.weekly.sendNow}</Submit>
+            </div>
+          </ActionForm>
+        </div>
       </Section>
 
       <Section title={t.settings.businessTitle}>
