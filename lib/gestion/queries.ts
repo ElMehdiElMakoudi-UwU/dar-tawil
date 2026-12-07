@@ -1,4 +1,5 @@
 import "server-only";
+import type { Lang } from "./i18n";
 import { requireAdmin, requireUser } from "./auth";
 import { sql } from "./db";
 import type { AdjustReason } from "./adjust";
@@ -814,8 +815,8 @@ export async function getDashboard(year: number) {
 
 export async function getUsers() {
   await requireAdmin();
-  return sql<{ id: number; name: string; email: string; role: "admin" | "staff"; active: boolean; created_at: Date }[]>`
-    select id, name, email, role, active, created_at from users order by active desc, role, name
+  return sql<{ id: number; name: string; email: string; role: "admin" | "staff"; lang: Lang; active: boolean; created_at: Date }[]>`
+    select id, name, email, role, lang, active, created_at from users order by active desc, role, name
   `;
 }
 

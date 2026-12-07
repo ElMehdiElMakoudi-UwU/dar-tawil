@@ -8,7 +8,7 @@ import { redirect } from "next/navigation";
 import { createSession, destroySession, endAllSessions, requireAdmin, requireUser } from "@/lib/gestion/auth";
 import { sql } from "@/lib/gestion/db";
 import { checked, date, handle, id, InputError, number, oneOf, text, type FormState } from "@/lib/gestion/form";
-import { fill, isLang, type Dict } from "@/lib/gestion/i18n";
+import { fill, isLang, langs, type Dict } from "@/lib/gestion/i18n";
 import { today } from "@/lib/gestion/format";
 import { getT, LANG_COOKIE } from "@/lib/gestion/lang";
 import { adjustReasons } from "@/lib/gestion/adjust";
@@ -30,8 +30,12 @@ const refresh = () => revalidatePath("/gestion", "layout");
 export async function setLang(fd: FormData) {
   const lang = fd.get("lang");
   if (!isLang(lang)) return;
-  (await cookies()).set(LANG_COOKIE, lang, { path: "/gestion", maxAge: 365 * 86_400, sameSite: "lax" });
+  await setLangCookie(lang);
   refresh();
+}
+
+async function setLangCookie(lang: string) {
+  (await cookies()).set(LANG_COOKIE, lang, { path: "/gestion", maxAge: 365 * 86_400, sameSite: "lax" });
 }
 
 /* ── sign in / out ────────────────────────────────────────────────── */
@@ -60,8 +64,8 @@ export async function login(_: FormState, fd: FormData): Promise<FormState> {
   const t = await getT();
   if (keys.some(blocked)) return { error: t.err.tooMany, at: Date.now() };
 
-  const [user] = await sql<{ id: number; password_hash: string }[]>`
-    select id, password_hash from users where email = ${email} and active
+  const [user] = await sql<{ id: number; password_hash: string; lang: string }[]>`
+    select id, password_hash, lang from users where email = ${email} and active
   `;
   // Compare against a dummy hash when the email is unknown so timing doesn't tell.
   const ok = await bcrypt.compare(password, user?.password_hash ?? "$2b$12$8dLVHjwtwF0WsE/d8ZZibe.KMag76OTIX29JR4K43yrlszAurqMiS");
@@ -71,6 +75,7 @@ export async function login(_: FormState, fd: FormData): Promise<FormState> {
   }
   keys.forEach((k) => failures.delete(k));
   await createSession(user.id);
+  await setLangCookie(user.lang);
   redirect("/gestion");
 }
 
@@ -1290,8 +1295,9 @@ export async function createUser(_: FormState, fd: FormData): Promise<FormState>
     const name = text(fd, "name", { required: true, label: t.field.name })!;
     const email = text(fd, "email", { required: true, label: t.field.email })!.toLowerCase();
     const role = oneOf(fd, "role", ["admin", "staff"] as const, t.field.role);
+    const lang = oneOf(fd, "lang", langs, t.lang);
     const hash = await bcrypt.hash(passwordField(fd), 12);
-    await sql`insert into users (name, email, password_hash, role) values (${name}, ${email}, ${hash}, ${role})`;
+    await sql`insert into users (name, email, password_hash, role, lang) values (${name}, ${email}, ${hash}, ${role}, ${lang})`;
     refresh();
     return fill(t.ok.userCreated, { name });
   });
@@ -1302,11 +1308,12 @@ export async function updateUser(_: FormState, fd: FormData): Promise<FormState>
   return handle(async (t) => {
     const userId = id(fd);
     const role = oneOf(fd, "role", ["admin", "staff"] as const, t.field.role);
+    const lang = oneOf(fd, "lang", langs, t.lang);
     const active = checked(fd, "active");
     if (userId === me.id && (role !== "admin" || !active)) {
       throw new InputError("ownAdmin");
     }
-    await sql`update users set role = ${role}, active = ${active} where id = ${userId}`;
+    await sql`update users set role = ${role}, lang = ${lang}, active = ${active} where id = ${userId}`;
     if (!active) await endAllSessions(userId);
     const newPassword = String(fd.get("password") ?? "");
     if (newPassword) {

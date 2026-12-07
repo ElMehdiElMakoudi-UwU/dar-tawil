@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/gestion/auth";
-import { fill } from "@/lib/gestion/i18n";
+import { defaultLang, fill, langs, langShort } from "@/lib/gestion/i18n";
 import { getT } from "@/lib/gestion/lang";
 import { getBusiness, getListRows, getUsers, type ListKind } from "@/lib/gestion/queries";
 import { addListItem, createUser, deleteListItem, saveBusiness, updateUser } from "../../../actions";
@@ -19,6 +19,7 @@ export default async function SettingsPage() {
     { value: "staff", label: t.settings.roleStaff },
     { value: "admin", label: t.settings.roleAdmin },
   ];
+  const langOptions = langs.map((l) => ({ value: l, label: langShort[l] }));
 
   return (
     <>
@@ -47,9 +48,12 @@ export default async function SettingsPage() {
               </summary>
               <ActionForm action={updateUser} keep className="mt-4">
                 <input type="hidden" name="id" value={u.id} />
-                <div className="grid gap-4 sm:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Field label={t.common.role}>
                     <Select name="role" options={roles} defaultValue={u.role} blank={false} />
+                  </Field>
+                  <Field label={t.lang}>
+                    <Select name="lang" options={langOptions} defaultValue={u.lang} blank={false} />
                   </Field>
                   <Field label={t.settings.newPassword}>
                     <input className="g-input" type="password" name="password" autoComplete="new-password" minLength={8} />
@@ -81,6 +85,9 @@ export default async function SettingsPage() {
             </Field>
             <Field label={t.common.role}>
               <Select name="role" options={roles} defaultValue="staff" blank={false} />
+            </Field>
+            <Field label={t.lang}>
+              <Select name="lang" options={langOptions} defaultValue={defaultLang} blank={false} />
             </Field>
           </div>
           <div className="mt-4">
