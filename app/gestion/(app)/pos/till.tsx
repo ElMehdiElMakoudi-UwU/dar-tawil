@@ -21,6 +21,8 @@ type Variant = { label: string; price: number; weight: number };
  */
 type Line = { key: string; productId: number; variant: string; qty: string; unitPrice: string; discount: string; alt: boolean };
 const lineKey = (productId: number, variant = "") => `${productId}|${variant}`;
+/** A number being keyed on the on-screen pad: a basket line's field, or the cash given (line ""). */
+type Pad = { line: string; field: "qty" | "unitPrice" | "discount" | "tendered" };
 
 /**
  * Which of a product's two units is the countable "piece": the smaller one.
@@ -88,6 +90,24 @@ export function Till({
   const [saleDate, setSaleDate] = useState(today);
   const backdated = canBackdate && saleDate !== today;
   const charged = useRef<Omit<Receipt, "message"> | null>(null);
+  // On a touch screen numbers go through the till's own keypad, so the system
+  // keyboard never pops up over the basket. A hardware keyboard still types.
+  const [touch, setTouch] = useState(false);
+  useEffect(() => setTouch(matchMedia("(pointer: coarse)").matches), []);
+  const [pad, setPad] = useState<Pad | null>(null);
+  const padFor = (line: string, field: Pad["field"]) =>
+    touch ? { inputMode: "none" as const, onFocus: () => setPad({ line, field }), onClick: () => setPad({ line, field }) } : {};
+  const closePad = () => {
+    setPad(null);
+    (document.activeElement as HTMLElement | null)?.blur();
+  };
+  // Clearing the basket takes two taps: a stray touch must not wipe a sale.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const id = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(id);
+  }, [armed]);
 
   const byId = new Map(products.map((p) => [p.id, p]));
   const categories = [ALL, ...new Set(products.map((p) => p.category ?? OTHER))];
@@ -126,6 +146,7 @@ export function Till({
       setCustomer("");
       setTendered("");
       setMode("cash");
+      setPad(null);
       charged.current = null;
     }
   }, [state]);
@@ -135,6 +156,7 @@ export function Till({
   // at a time, each on its own line at its own price.
   function add(p: Product, v?: Variant) {
     setReceipt(null);
+    setPad(null);
     const key = lineKey(p.id, v?.label);
     setLines((ls) => {
       const found = ls.find((l) => l.key === key);
@@ -161,7 +183,9 @@ export function Till({
     if (!lines.length || pending) return;
     // Server-side validation also catches this; checking here keeps the typed basket.
     if (lines.some((l) => !(num(l.qty) > 0))) {
-      setOpen(lines.find((l) => !(num(l.qty) > 0))!.key);
+      const bad = lines.find((l) => !(num(l.qty) > 0))!.key;
+      setOpen(bad);
+      if (touch) setPad({ line: bad, field: "qty" });
       return;
     }
     const fd = new FormData();
@@ -295,8 +319,12 @@ export function Till({
         <div className="g-till-basket-head">
           <h2 className="text-lg">{t.pos.basket}</h2>
           {lines.length > 0 && (
-            <button type="button" className="g-btn g-btn-ghost g-btn-sm text-[var(--g-bad)]" onClick={() => (setLines([]), setOpen(null))}>
-              {t.pos.clear}
+            <button
+              type="button"
+              className={`g-btn g-btn-sm ${armed ? "bg-[var(--g-bad)] text-white hover:bg-[var(--g-bad)]" : "g-btn-ghost text-[var(--g-bad)]"}`}
+              onClick={() => (armed ? (setLines([]), setOpen(null), setPad(null), setArmed(false)) : setArmed(true))}
+            >
+              {armed ? t.pos.sureClear : t.pos.clear}
             </button>
           )}
         </div>
@@ -371,7 +399,7 @@ export function Till({
                     <div className="flex items-start justify-between gap-3">
                       <button
                         type="button"
-                        className="min-w-0 py-1 text-start"
+                        className="min-w-0 flex-1 py-2 text-start"
                         aria-expanded={editing}
                         onClick={() => setOpen(editing ? null : l.key)}
                       >
@@ -402,6 +430,7 @@ export function Till({
                         aria-label={fill(t.pos.qtyOf, { name })}
                         value={l.qty}
                         onChange={(e) => update(l.key, { qty: e.target.value })}
+                        {...padFor(l.key, "qty")}
                       />
                       <button
                         type="button"
@@ -420,10 +449,10 @@ export function Till({
                               type="button"
                               className={`g-btn px-2.5 ${l.alt === alt ? "" : "g-btn-ghost"}`}
                               aria-pressed={l.alt === alt}
-                              onClick={() =>
-                                l.alt !== alt &&
+                              onClick={() => {
+                                if (l.alt === alt) return;
                                 // Switching to weight clears the qty so it gets keyed in, not left at "2 kg".
-                                update(l.key, l.variant
+                                const patch = l.variant
                                   ? {
                                       alt,
                                       qty: alt ? "" : "1",
@@ -433,8 +462,10 @@ export function Till({
                                       alt,
                                       qty: alt === pieceIsAlt(p) ? "1" : "",
                                       unitPrice: String(alt ? p.alt_price : p.price),
-                                    })
-                              }
+                                    };
+                                update(l.key, patch);
+                                if (touch && !patch.qty) setPad({ line: l.key, field: "qty" });
+                              }}
                             >
                               {l.variant ? (alt ? p.unit : "pc") : alt ? p.alt_unit : p.unit}
                             </button>
@@ -462,6 +493,7 @@ export function Till({
                             inputMode="decimal"
                             value={l.unitPrice}
                             onChange={(e) => update(l.key, { unitPrice: e.target.value })}
+                            {...padFor(l.key, "unitPrice")}
                           />
                         </label>
                         <label className="block">
@@ -472,9 +504,18 @@ export function Till({
                             placeholder="0"
                             value={l.discount}
                             onChange={(e) => update(l.key, { discount: e.target.value })}
+                            {...padFor(l.key, "discount")}
                           />
                         </label>
                       </div>
+                    )}
+                    {pad?.line === l.key && pad.field !== "tendered" && (pad.field === "qty" || editing) && (
+                      <Keypad
+                        key={pad.field}
+                        value={l[pad.field]}
+                        onChange={(v) => update(l.key, { [pad.field]: v })}
+                        onDone={closePad}
+                      />
                     )}
                     {used > p.in_stock && (
                       <p className="mt-1 text-xs text-[var(--g-bad)]">
@@ -498,10 +539,10 @@ export function Till({
             <button type="button" className="g-btn g-till-charge" onClick={() => setReceipt(null)}>
               {t.pos.nextCustomer}
             </button>
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex min-h-12 items-center gap-3 text-sm">
               <input
                 type="checkbox"
-                className="size-5 accent-[var(--color-accent)]"
+                className="size-6 accent-[var(--color-accent)]"
                 checked={autoPrint}
                 onChange={(e) => {
                   setAutoPrint(e.target.checked);
@@ -549,6 +590,7 @@ export function Till({
                     placeholder={t.pos.cashReceived}
                     value={tendered}
                     onChange={(e) => setTendered(e.target.value)}
+                    {...padFor("", "tendered")}
                   />
                   <p className="min-w-[7rem] text-end text-sm" aria-live="polite">
                     {given > 0 && (
@@ -571,6 +613,7 @@ export function Till({
                     </button>
                   ))}
                 </div>
+                {pad?.field === "tendered" && <Keypad value={tendered} onChange={setTendered} onDone={closePad} />}
               </div>
             ) : (
               <button type="button" className="g-till-customer" onClick={() => setPicking(true)}>
@@ -621,6 +664,36 @@ export function Till({
           }}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Big-key number pad for the touch till. The first key replaces what was there
+ * (tap a qty of 1, press 3 → 3, not 13); after that keys append.
+ */
+function Keypad({ value, onChange, onDone }: { value: string; onChange: (v: string) => void; onDone: () => void }) {
+  const t = useT();
+  const [fresh, setFresh] = useState(true);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.scrollIntoView({ block: "nearest" }), []);
+  const press = (k: string) => {
+    const v = fresh ? "" : value;
+    setFresh(false);
+    if (k === "⌫") onChange(v.slice(0, -1));
+    else if (k !== "." || !/[.,]/.test(v)) onChange(v === "" && k === "." ? "0." : v + k);
+  };
+  return (
+    // Keeps focus on the field being keyed, so a hardware keyboard still works alongside.
+    <div ref={box} className="g-keypad" dir="ltr" onMouseDown={(e) => e.preventDefault()}>
+      {["7", "8", "9", "4", "5", "6", "1", "2", "3", ".", "0", "⌫"].map((k) => (
+        <button key={k} type="button" className="g-btn g-btn-ghost" aria-label={k === "⌫" ? t.pos.erase : undefined} onClick={() => press(k)}>
+          {k}
+        </button>
+      ))}
+      <button type="button" className="g-btn g-keypad-done" onClick={onDone}>
+        {t.pos.done}
+      </button>
     </div>
   );
 }

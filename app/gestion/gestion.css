@@ -1193,7 +1193,24 @@ html[lang="ar"] .g-shell :is(.g-label, .g-table th, h1, h2, .g-side-heading, .g-
 }
 .g-till button {
   -webkit-tap-highlight-color: transparent;
+}
+/* A long press must not select text or open the callout; fields still do. */
+.g-till,
+.g-sheet {
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.g-till input,
+.g-sheet input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+/* Touch has no hover: show the press instead. */
+.g-till .g-btn:active:not(:disabled),
+.g-sheet .g-btn:active:not(:disabled),
+.g-sheet-row:active {
+  transform: scale(0.97);
 }
 .g-till-products {
   min-width: 0;
@@ -1326,6 +1343,33 @@ html[lang="ar"] .g-shell :is(.g-label, .g-table th, h1, h2, .g-side-heading, .g-
   .g-till {
     grid-template-columns: minmax(0, 1fr) 25rem;
   }
+}
+
+@media (pointer: coarse) {
+  .g-till .g-btn,
+  .g-till .g-input,
+  .g-sheet .g-btn,
+  .g-sheet .g-input {
+    min-height: 3rem;
+  }
+  .g-till-step {
+    width: 3rem;
+  }
+}
+.g-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+.g-keypad .g-btn {
+  min-height: 3.25rem;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.g-keypad .g-keypad-done {
+  grid-column: 1 / -1;
+  font-size: 1rem;
 }
 
 /* A bottom sheet on narrow screens, a centred box on wide ones. */
