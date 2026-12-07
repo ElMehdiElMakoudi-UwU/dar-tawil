@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/gestion/auth";
-import { monthOf, today } from "@/lib/gestion/format";
-import { getT } from "@/lib/gestion/lang";
-import { getPeriodReport } from "@/lib/gestion/queries";
-import { Empty, Field, PageHeader } from "../../../_components/ui";
+import Link from "next/link";
+import { dateLabel, monthOf, today } from "@/lib/gestion/format";
+import { fill } from "@/lib/gestion/i18n";
+import { getLang, getT } from "@/lib/gestion/lang";
+import { getBilanPeriods, getPeriodReport } from "@/lib/gestion/queries";
+import { deletePeriodCounts } from "../../../actions";
+import { ActionButton } from "../../../_components/forms";
+import { Empty, Field, PageHeader, Section } from "../../../_components/ui";
 import { PeriodTable } from "./period-table";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,7 +28,7 @@ export default async function PeriodPage({ searchParams }: PageProps<"/gestion/a
   let to = isDate(sp.to) ? sp.to : today();
   if (to < from) [from, to] = [to, from];
 
-  const [rows, t] = await Promise.all([getPeriodReport(from, to), getT()]);
+  const [rows, saved, lang, t] = await Promise.all([getPeriodReport(from, to), getBilanPeriods(), getLang(), getT()]);
 
   return (
     <>
@@ -48,6 +52,52 @@ export default async function PeriodPage({ searchParams }: PageProps<"/gestion/a
       ) : (
         <Empty>{t.period.empty}</Empty>
       )}
+
+      <Section title={t.period.savedTitle}>
+        {saved.length ? (
+          <div className="g-table-wrap">
+            <table className="g-table">
+              <thead>
+                <tr>
+                  <th>{t.period.from}</th>
+                  <th>{t.period.to}</th>
+                  <th className="num">{t.common.product}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {saved.map((b) => (
+                  <tr key={`${b.from}_${b.to}`}>
+                    <td>{dateLabel(b.from, lang)}</td>
+                    <td>{dateLabel(b.to, lang)}</td>
+                    <td className="num tabular-nums">{b.counted}</td>
+                    <td className="text-end whitespace-nowrap">
+                      {b.from === from && b.to === to ? (
+                        <span className="g-muted text-sm">{t.period.current}</span>
+                      ) : (
+                        <Link href={`/gestion/admin/period?from=${b.from}&to=${b.to}`} className="g-btn g-btn-ghost g-btn-sm">
+                          {t.period.edit}
+                        </Link>
+                      )}
+                      <span className="mx-2" />
+                      <ActionButton
+                        action={deletePeriodCounts}
+                        fields={{ from: b.from, to: b.to }}
+                        confirm={fill(t.period.confirmDelete, { from: dateLabel(b.from, lang), to: dateLabel(b.to, lang) })}
+                        className="g-link-danger"
+                      >
+                        {t.common.delete}
+                      </ActionButton>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty>{t.period.savedEmpty}</Empty>
+        )}
+      </Section>
     </>
   );
 }
