@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/gestion/auth";
+import { addDays } from "@/lib/gestion/bilan";
 import { dateLabel, mad, monthOf, qty, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
@@ -37,6 +38,14 @@ export default async function TodayPage({ searchParams }: PageProps<"/gestion">)
   return (
     <>
       <PageHeader title={fill(t.today.hello, { name: user.name.split(" ")[0] })} sub={dateLabel(day, lang)}>
+        <Link className="g-btn g-btn-ghost g-btn-sm" href={`/gestion?day=${addDays(day, -1)}`} aria-label={t.common.prevDay}>
+          ‹
+        </Link>
+        {day < now && (
+          <Link className="g-btn g-btn-ghost g-btn-sm" href={`/gestion?day=${addDays(day, 1)}`} aria-label={t.common.nextDay}>
+            ›
+          </Link>
+        )}
         <form method="get" className="flex items-center gap-2">
           <input type="date" name="day" defaultValue={day} max={now} className="g-input" aria-label={t.common.date} required />
           <button type="submit" className="g-btn g-btn-ghost">
