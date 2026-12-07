@@ -966,6 +966,19 @@ export async function savePeriodCounts(_: FormState, fd: FormData): Promise<Form
   });
 }
 
+export async function deletePeriodCounts(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireAdmin();
+  return handle(async (t) => {
+    const from = date(fd, "from", t.field.dateFrom);
+    const to = date(fd, "to", t.field.dateTo);
+    const del = await sql`delete from period_counts where date_from = ${from} and date_to = ${to}`;
+    if (!del.count) throw new InputError("missing");
+    await audit(sql, user.id, "bilan_deleted", `${from} → ${to}`, { products: del.count });
+    refresh();
+    return t.ok.deleted;
+  });
+}
+
 /* ── expenses ─────────────────────────────────────────────────────── */
 
 export async function createExpense(_: FormState, fd: FormData): Promise<FormState> {

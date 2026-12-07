@@ -599,6 +599,7 @@ const fr = {
       movement_deleted: "Mouvement de trésorerie supprimé",
       count_changed: "Comptage de caisse modifié",
       control_deleted: "Contrôle de stock supprimé",
+      bilan_deleted: "Bilan de période supprimé",
       user_changed: "Utilisateur modifié",
     } as Record<string, string>,
     fields: {
@@ -964,6 +965,11 @@ const fr = {
     negative: "Le stock fin dépasse début + livraisons : vérifiez le comptage.",
     note: "Calcul : sorti = début + livraisons − fin, au prix de vente et au coût unitaire actuels des produits. Les pertes (dattes abîmées, échantillons…) comptent dans ce qui est sorti.",
     empty: "Aucun produit actif.",
+    savedTitle: "Bilans enregistrés",
+    savedEmpty: "Aucun bilan enregistré pour l'instant.",
+    edit: "Modifier",
+    current: "Affiché",
+    confirmDelete: "Supprimer le bilan du {from} au {to} ? Tous ses comptages seront effacés.",
   },
 
   bilan: {
@@ -2005,6 +2011,7 @@ const ar: Dict = {
       movement_deleted: "حذف حركة مالية",
       count_changed: "تعديل عدّ الصندوق",
       control_deleted: "حذف مراقبة مخزون",
+      bilan_deleted: "حذف حصيلة فترة",
       user_changed: "تعديل مستخدم",
     },
     fields: {
@@ -2370,6 +2377,11 @@ const ar: Dict = {
     negative: "مخزون النهاية يتجاوز البداية + التوريدات: تحقق من العدّ.",
     note: "الحساب: الخارج = البداية + التوريدات − النهاية، بثمن البيع والتكلفة الحالية للمنتجات. الخسائر (تمور تالفة، عينات…) محسوبة ضمن الخارج.",
     empty: "لا منتجات نشطة.",
+    savedTitle: "الحصائل المحفوظة",
+    savedEmpty: "لا توجد حصيلة محفوظة بعد.",
+    edit: "تعديل",
+    current: "معروضة",
+    confirmDelete: "حذف حصيلة الفترة من {from} إلى {to}؟ ستُمحى كل عدّاتها.",
   },
 
   bilan: {

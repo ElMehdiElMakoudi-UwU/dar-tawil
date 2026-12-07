@@ -5,7 +5,7 @@ export const auditActions = [
   "sale_backdated", "sale_edited", "sale_line_deleted", "sale_unpaid", "return_created", "order_deleted",
   "product_changed", "stock_adjusted", "adjustment_deleted", "customer_deleted",
   "purchase_deleted", "purchase_paid", "expense_deleted", "payroll_deleted",
-  "movement_deleted", "count_changed", "control_deleted", "user_changed",
+  "movement_deleted", "count_changed", "control_deleted", "bilan_deleted", "user_changed",
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 
