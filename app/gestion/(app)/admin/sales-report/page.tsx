@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/gestion/auth";
-import { mad, monthName, pct, qty, today } from "@/lib/gestion/format";
+import { mad, monthName, monthOf, parseMonth, pct, qty, shiftMonth, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
 import { getDashboard } from "@/lib/gestion/queries";
@@ -12,14 +12,24 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).nav.salesReport };
 }
 
-export default async function DashboardPage({ searchParams }: PageProps<"/gestion/admin/sales-report">) {
+/** The till's sales for a year, month by month; ?month=YYYY-MM narrows it to one month (the report sent to the manager). */
+export default async function SalesReportPage({ searchParams }: PageProps<"/gestion/admin/sales-report">) {
   await requireAdmin();
-  const raw = Number((await searchParams).year);
+  const sp = await searchParams;
+  const month = sp.month ? parseMonth(sp.month) : null;
+  const raw = Number(month ? month.slice(0, 4) : sp.year);
   const thisYear = Number(today().slice(0, 4));
   const year = Number.isInteger(raw) && raw > 2000 && raw < 2100 ? raw : thisYear;
-  const [d, lang, t] = await Promise.all([getDashboard(year), getLang(), getT()]);
+  const m = month ? Number(month.slice(5)) : undefined;
+  const [d, lang, t] = await Promise.all([getDashboard(year, m), getLang(), getT()]);
 
-  const sum = (k: "revenue" | "cogs" | "expenses" | "payroll" | "items" | "losses") => d.months.reduce((s, m) => s + m[k], 0);
+  const rows = m ? [d.months[m - 1]] : d.months;
+  const sum = (k: "revenue" | "cogs" | "expenses" | "payroll" | "items" | "losses") => rows.reduce((s, r) => s + r[k], 0);
+  const monthLink = (to: string) => (
+    <Link href={`/gestion/admin/sales-report?month=${to}`} className="g-btn g-btn-sm g-btn-ghost">
+      {monthName(Number(to.slice(5)), lang)}
+    </Link>
+  );
   const revenue = sum("revenue");
   const gross = revenue - sum("cogs");
   const costs = sum("expenses") + sum("payroll") + sum("losses");
@@ -28,19 +38,25 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
 
   return (
     <>
-      <PageHeader title={t.nav.salesReport} sub={t.dash.sub}>
+      <PageHeader title={m ? `${t.nav.salesReport} — ${monthName(m, lang)} ${year}` : t.nav.salesReport} sub={m ? t.dash.monthSub : t.dash.sub}>
         <nav className="flex flex-wrap gap-1" aria-label={t.common.year}>
           {d.years.map((y) => (
             <Link
               key={y}
               href={`/gestion/admin/sales-report?year=${y}`}
-              className={`g-btn g-btn-sm ${y === year ? "" : "g-btn-ghost"}`}
-              aria-current={y === year ? "page" : undefined}
+              className={`g-btn g-btn-sm ${y === year && !m ? "" : "g-btn-ghost"}`}
+              aria-current={y === year && !m ? "page" : undefined}
             >
               {y}
             </Link>
           ))}
         </nav>
+        {month && (
+          <nav className="flex flex-wrap gap-1" aria-label={t.common.month}>
+            ‹ {monthLink(shiftMonth(month, -1))}
+            {month !== monthOf() && <>{monthLink(shiftMonth(month, 1))} ›</>}
+          </nav>
+        )}
       </PageHeader>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
@@ -67,57 +83,63 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
         </div>
       </Section>
 
-      <Section title={fill(t.dash.byMonth, { year })}>
-        <div className="g-table-wrap">
-          <table className="g-table">
-            <thead>
-              <tr>
-                <th>{t.common.month}</th>
-                <th className="num">{t.common.revenue}</th>
-                <th className="num">{t.dash.cogs}</th>
-                <th className="num">{t.dash.grossProfit}</th>
-                <th className="num">{t.dash.expenses}</th>
-                <th className="num">{t.dash.payroll}</th>
-                <th className="num">{t.dash.losses}</th>
-                <th className="num">{t.dash.netProfit}</th>
-                <th className="num">{t.dash.items}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.months.map((m) => {
-                const mNet = m.revenue - m.cogs - m.expenses - m.payroll - m.losses;
-                const empty = !m.revenue && !m.expenses && !m.payroll && !m.losses;
-                return (
-                  <tr key={m.m} className={empty ? "g-muted" : ""}>
-                    <td>{monthName(m.m, lang)}</td>
-                    <td className="num">{mad(m.revenue)}</td>
-                    <td className="num">{mad(m.cogs)}</td>
-                    <td className="num">{mad(m.revenue - m.cogs)}</td>
-                    <td className="num">{mad(m.expenses)}</td>
-                    <td className="num">{mad(m.payroll)}</td>
-                    <td className="num">{mad(m.losses)}</td>
-                    <td className={`num font-medium ${mNet < 0 ? "g-neg" : ""}`}>{mad(mNet)}</td>
-                    <td className="num">{qty(m.items)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td>{t.common.total}</td>
-                <td className="num">{mad(revenue)}</td>
-                <td className="num">{mad(sum("cogs"))}</td>
-                <td className="num">{mad(gross)}</td>
-                <td className="num">{mad(sum("expenses"))}</td>
-                <td className="num">{mad(sum("payroll"))}</td>
-                <td className="num">{mad(sum("losses"))}</td>
-                <td className={`num ${net < 0 ? "g-neg" : ""}`}>{mad(net)}</td>
-                <td className="num">{qty(items)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Section>
+      {!m && (
+        <Section title={fill(t.dash.byMonth, { year })}>
+          <div className="g-table-wrap">
+            <table className="g-table">
+              <thead>
+                <tr>
+                  <th>{t.common.month}</th>
+                  <th className="num">{t.common.revenue}</th>
+                  <th className="num">{t.dash.cogs}</th>
+                  <th className="num">{t.dash.grossProfit}</th>
+                  <th className="num">{t.dash.expenses}</th>
+                  <th className="num">{t.dash.payroll}</th>
+                  <th className="num">{t.dash.losses}</th>
+                  <th className="num">{t.dash.netProfit}</th>
+                  <th className="num">{t.dash.items}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.months.map((m) => {
+                  const mNet = m.revenue - m.cogs - m.expenses - m.payroll - m.losses;
+                  const empty = !m.revenue && !m.expenses && !m.payroll && !m.losses;
+                  return (
+                    <tr key={m.m} className={empty ? "g-muted" : ""}>
+                      <td>
+                          <Link href={`/gestion/admin/sales-report?month=${year}-${String(m.m).padStart(2, "0")}`} className="underline underline-offset-4">
+                            {monthName(m.m, lang)}
+                          </Link>
+                        </td>
+                      <td className="num">{mad(m.revenue)}</td>
+                      <td className="num">{mad(m.cogs)}</td>
+                      <td className="num">{mad(m.revenue - m.cogs)}</td>
+                      <td className="num">{mad(m.expenses)}</td>
+                      <td className="num">{mad(m.payroll)}</td>
+                      <td className="num">{mad(m.losses)}</td>
+                      <td className={`num font-medium ${mNet < 0 ? "g-neg" : ""}`}>{mad(mNet)}</td>
+                      <td className="num">{qty(m.items)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>{t.common.total}</td>
+                  <td className="num">{mad(revenue)}</td>
+                  <td className="num">{mad(sum("cogs"))}</td>
+                  <td className="num">{mad(gross)}</td>
+                  <td className="num">{mad(sum("expenses"))}</td>
+                  <td className="num">{mad(sum("payroll"))}</td>
+                  <td className="num">{mad(sum("losses"))}</td>
+                  <td className={`num ${net < 0 ? "g-neg" : ""}`}>{mad(net)}</td>
+                  <td className="num">{qty(items)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </Section>
+      )}
 
       <div className="grid gap-x-6 lg:grid-cols-3">
         <Breakdown title={t.dash.byChannel} rows={d.byChannel} />
@@ -154,7 +176,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
             </table>
           </div>
         ) : (
-          <Empty>{fill(t.dash.noSalesIn, { year })}</Empty>
+          <Empty>{m ? t.dash.noSalesInMonth : fill(t.dash.noSalesIn, { year })}</Empty>
         )}
       </Section>
     </>

@@ -75,7 +75,6 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
             label: t.nav.reports,
             icon: "chart",
             children: [
-              { href: "/gestion/admin/report", label: t.nav.monthReport },
               { href: "/gestion/admin/sales-report", label: t.nav.salesReport },
               { href: "/gestion/admin/period", label: t.nav.period },
               { href: "/gestion/admin/break-even", label: t.nav.breakEven },
