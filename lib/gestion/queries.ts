@@ -798,24 +798,26 @@ export async function getAuditLog(month: string) {
 
 /* ── admin: dashboard ─────────────────────────────────────────────── */
 
-export async function getDashboard(year: number) {
+/** The year's month-by-month figures; the breakdowns cover the whole year, or one month (1–12) when given. */
+export async function getDashboard(year: number, month?: number) {
   await requireAdmin();
-  const from = `${year}-01-01`;
-  const to = `${year}-12-31`;
+  const yearFrom = `${year}-01-01`;
+  const yearTo = `${year}-12-31`;
+  const { from, to } = month ? monthRange(`${year}-${String(month).padStart(2, "0")}`) : { from: yearFrom, to: yearTo };
 
   const months = await sql<{ m: number; revenue: number; cogs: number; items: number; expenses: number; payroll: number; losses: number }[]>`
     with m as (select generate_series(1, 12) as m),
     s as (select extract(month from date)::int as m,
                  sum(qty * unit_price * (1 - discount_pct / 100)) as revenue,
                  sum(qty * unit_cost) as cogs, sum(qty) as items
-          from sales where date between ${from} and ${to} group by 1),
+          from sales where date between ${yearFrom} and ${yearTo} group by 1),
     e as (select extract(month from date)::int as m, sum(amount) as amount
-          from expenses where date between ${from} and ${to} group by 1),
+          from expenses where date between ${yearFrom} and ${yearTo} group by 1),
     p as (select extract(month from date)::int as m, sum(amount) as amount
-          from payroll where date between ${from} and ${to} group by 1),
+          from payroll where date between ${yearFrom} and ${yearTo} group by 1),
     -- Stock lost (or found, on a count) at its cost: positive = a loss.
     a as (select extract(month from date)::int as m, -sum(qty * unit_cost) as amount
-          from stock_adjustments where date between ${from} and ${to} group by 1)
+          from stock_adjustments where date between ${yearFrom} and ${yearTo} group by 1)
     select m.m, coalesce(s.revenue, 0) as revenue, coalesce(s.cogs, 0) as cogs, coalesce(s.items, 0) as items,
            coalesce(e.amount, 0) as expenses, coalesce(p.amount, 0) as payroll, coalesce(a.amount, 0) as losses
     from m left join s using (m) left join e using (m) left join p using (m) left join a using (m)

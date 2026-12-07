@@ -53,6 +53,7 @@ const fr = {
     collections: "Collections du site",
     period: "Bilan de période",
     salesReport: "Rapport de caisse",
+    monthReport: "Rapport du mois",
     stockControl: "Contrôle de stock",
     secDaily: "Activité",
     secStock: "Stock",
@@ -462,6 +463,8 @@ const fr = {
     noSalesIn: "Aucune vente en {year}.",
     lossesMad: "Pertes de stock (MAD)",
     losses: "Pertes",
+    monthSub: "Le mois en cours, en un coup d'œil — le rapport à transmettre au gérant.",
+    noSalesInMonth: "Aucune vente ce mois-ci.",
   },
 
   cash: {
@@ -1389,6 +1392,7 @@ const ar: Dict = {
     collections: "مجموعات الموقع",
     period: "حصيلة الفترة",
     salesReport: "تقرير الصندوق",
+    monthReport: "تقرير الشهر",
     stockControl: "مراقبة المخزون",
     secDaily: "النشاط اليومي",
     secStock: "المخزون",
@@ -1797,6 +1801,8 @@ const ar: Dict = {
     noSalesIn: "لا مبيعات في {year}.",
     lossesMad: "خسائر المخزون (درهم)",
     losses: "الخسائر",
+    monthSub: "الشهر الجاري في لمحة — التقرير الذي يُرسل إلى المسير.",
+    noSalesInMonth: "لا مبيعات هذا الشهر.",
   },
 
   cash: {
