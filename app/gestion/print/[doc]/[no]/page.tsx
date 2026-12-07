@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/gestion/auth";
 import { dateLabel, mad, qty } from "@/lib/gestion/format";
 import { getBusiness, getSale, type Business, type Sale } from "@/lib/gestion/queries";
 import { amountInWords } from "@/lib/gestion/words";
-import { PrintBar } from "./print-bar";
+import { PrintBar, ReceiptPage } from "./print-bar";
 import "../../print.css";
 
 /*
@@ -30,13 +30,19 @@ export default async function PrintPage({ params, searchParams }: PageProps<"/ge
   if (doc === "invoice" && !sale.invoice) notFound();
   // The invoice a credit note corrects, to refer to it.
   const original = sale.return_of_no ? await getSale(sale.return_of_no) : null;
-  const auto = (await searchParams).print === "1";
+  const sp = await searchParams;
+  const auto = sp.print === "1";
+  // embed=1: shown inside the till, which has its own buttons and prints it from there.
+  const embed = sp.embed === "1";
+  // The cash the customer handed over, passed by the till so the ticket can show the change.
+  const given = Number(sp.given) || 0;
 
   return (
-    <div className={`p-doc p-${doc}`} lang="fr" dir="ltr">
-      <PrintBar auto={auto} />
+    <div className={`p-doc p-${doc}${embed ? " p-embed" : ""}`} lang="fr" dir="ltr">
+      {!embed && <PrintBar auto={auto} />}
+      {doc === "receipt" && <ReceiptPage />}
       {doc === "receipt" ? (
-        <Receipt sale={sale} b={business} />
+        <Receipt sale={sale} b={business} given={given} />
       ) : (
         <Invoice sale={sale} b={business} correcting={original?.invoice?.no ?? null} />
       )}
@@ -48,8 +54,22 @@ const vatRate = (b: Business) => Number(b.vat_rate) || 0;
 const time = (d: Date) =>
   new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", hour: "2-digit", minute: "2-digit" }).format(d);
 
-function Receipt({ sale, b }: { sale: Sale; b: Business }) {
+/** The ticket's payment line in French, whatever the list entry is called. */
+const PAYMENT_FR: [RegExp, string][] = [
+  [/delivery|livraison/i, "Paiement à la livraison"],
+  [/cash|esp[eè]ce|نقد/i, "Espèces"],
+  [/card|carte/i, "Carte bancaire"],
+  [/transfer|virement/i, "Virement"],
+  [/cheque|chèque/i, "Chèque"],
+];
+const paymentFr = (p: string) => PAYMENT_FR.find(([re]) => re.test(p))?.[1] ?? p;
+
+function Receipt({ sale, b, given }: { sale: Sale; b: Business; given: number }) {
   const isReturn = !!sale.return_of_no;
+  const total = Math.abs(sale.total);
+  const isCash = !!sale.payment && /cash|esp[eè]ce|نقد/i.test(sale.payment) && !/delivery|livraison/i.test(sale.payment);
+  const showChange = !isReturn && sale.paid && isCash && given >= total - 0.005;
+  const onAccount = !isReturn && !sale.paid && !sale.payment;
   return (
     <article className="p-sheet">
       <header className="p-center">
@@ -68,28 +88,34 @@ function Receipt({ sale, b }: { sale: Sale; b: Business }) {
         <span>{dateLabel(sale.date, "fr")}</span>
         <span>{time(sale.created_at)}</span>
       </p>
-      {sale.customer && <p>Client : {sale.customer}</p>}
+      {sale.customer && (
+        <p>
+          Client : {sale.customer}
+          {sale.phone && ` · ${sale.phone}`}
+        </p>
+      )}
       {sale.created_by && <p>Vendeur : {sale.created_by}</p>}
       <hr />
       <ul className="p-lines">
         {sale.lines.map((l) => (
           <li key={l.id}>
-            <p>{l.product}</p>
+            <p className="p-item">{l.product}</p>
             <p className="p-row">
               <span>
                 {qty(Math.abs(l.qty))}
                 {l.unit !== "U" && ` ${l.unit}`} × {mad(l.unit_price)}
                 {l.discount_pct > 0 && ` −${qty(l.discount_pct)}%`}
               </span>
-              <span>{mad(l.total)}</span>
+              <span className="p-amount">{mad(Math.abs(l.total))}</span>
             </p>
           </li>
         ))}
       </ul>
       <hr />
+      <p className="p-small">{sale.lines.length} article{sale.lines.length > 1 ? "s" : ""}</p>
       <p className="p-row p-total">
         <span>{isReturn ? "REMBOURSÉ" : "TOTAL"}</span>
-        <span>{mad(Math.abs(sale.total))} MAD</span>
+        <span>{mad(total)} MAD</span>
       </p>
       {vatRate(b) > 0 && (
         <p className="p-row p-small">
@@ -97,7 +123,14 @@ function Receipt({ sale, b }: { sale: Sale; b: Business }) {
           <span>{mad(Math.abs(sale.total) - Math.abs(sale.total) / (1 + vatRate(b) / 100))}</span>
         </p>
       )}
-      {sale.payment && <p className="p-row"><span>Paiement</span><span>{sale.payment}</span></p>}
+      {sale.payment && <p className="p-row"><span>Paiement</span><span>{paymentFr(sale.payment)}</span></p>}
+      {onAccount && <p className="p-row"><span>Paiement</span><span>Compte client</span></p>}
+      {showChange && (
+        <>
+          <p className="p-row"><span>Espèces reçues</span><span>{mad(given)}</span></p>
+          <p className="p-row p-strong"><span>Monnaie rendue</span><span>{mad(given - total)}</span></p>
+        </>
+      )}
       {!isReturn && !sale.paid && (
         <>
           {sale.received > 0 && <p className="p-row"><span>Déjà réglé</span><span>{mad(sale.received)}</span></p>}
@@ -105,7 +138,7 @@ function Receipt({ sale, b }: { sale: Sale; b: Business }) {
         </>
       )}
       <hr />
-      {b.receipt_footer && <p className="p-center">{b.receipt_footer}</p>}
+      <p className="p-center p-thanks">{b.receipt_footer || "Merci de votre visite !"}</p>
     </article>
   );
 }

@@ -37,16 +37,39 @@
 .p-row { display: flex; justify-content: space-between; gap: 0.75rem; font-variant-numeric: tabular-nums; }
 .p-brand { font-family: var(--font-marcellus), serif; font-size: 1.35em; letter-spacing: 0.02em; }
 
-/* ── receipt ── */
+/* ── receipt ──
+   Same size on screen and on paper (80 mm roll, ~72 mm printable), so what
+   the till shows is what comes out. Pure black and a heavier weight: a
+   thermal head prints greys and hairlines faint or not at all. */
+.p-receipt { --p-soft: #000; --p-rule: #000; }
 .p-receipt .p-sheet {
   width: 80mm;
-  padding: 5mm 4mm;
-  font-size: 12px;
+  padding: 4mm 4mm 6mm;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 1.35;
+  color: #000;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
-.p-receipt .p-lines li + li { margin-top: 0.3rem; }
-.p-receipt .p-total { font-size: 1.25em; font-weight: 700; margin: 0.15rem 0; }
-.p-receipt .p-small { font-size: 0.9em; color: var(--p-soft); }
+.p-receipt .p-brand { font-size: 1.6em; font-weight: 400; line-height: 1.15; margin-bottom: 0.2rem; }
+.p-receipt hr { border-top-width: 1.5px; margin: 0.45rem 0; }
+.p-receipt .p-lines li + li { margin-top: 0.35rem; }
+.p-receipt .p-item { font-weight: 600; }
+.p-receipt .p-amount { font-weight: 600; }
+.p-receipt .p-total {
+  font-size: 1.45em;
+  font-weight: 700;
+  margin: 0.25rem 0;
+  padding: 0.2rem 0;
+  border-block: 2px solid #000;
+}
+.p-receipt .p-small { font-size: 0.9em; }
+.p-receipt .p-thanks { margin-top: 0.2rem; font-weight: 600; }
+
+/* Inside the till: just the ticket on white, no grey desk around it. */
+.p-embed { background: #fff; padding: 0; min-height: 0; overflow: hidden; }
+.p-embed .p-sheet { box-shadow: none; }
 
 /* ── invoice ── */
 .p-invoice .p-sheet {
@@ -95,12 +118,18 @@
   .p-bar { display: none; }
   .p-sheet { box-shadow: none; margin: 0; }
   .p-invoice .p-sheet { width: auto; min-height: calc(297mm - 24mm - 1px); padding: 0; }
-  .p-receipt .p-sheet { width: auto; padding: 0; }
+  .p-receipt .p-sheet { margin: 0; }
 }
 }
 
 /* Named pages: the roll printer's driver sets the paper width, an invoice is A4. */
 .p-receipt .p-sheet { page: receipt; }
 .p-invoice .p-sheet { page: invoice; }
-@page receipt { margin: 2mm; }
+/* The height is set to the ticket's own by ReceiptPage once it has rendered. */
+@page receipt { size: 80mm 200mm; margin: 0; }
 @page invoice { size: A4; margin: 12mm; }
+
+/* The root layout's full-height body would add a blank page after a short ticket. */
+@media print {
+  body:has(.p-doc) { min-height: 0 !important; background: #fff !important; }
+}

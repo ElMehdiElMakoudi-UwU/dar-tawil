@@ -365,6 +365,8 @@ const fr = {
     exact: "Exact",
     owes: "doit {amount}",
     cancel: "Annuler",
+    ticket: "Ticket",
+    autoPrint: "Imprimer le ticket à chaque vente",
   },
 
   products: {
@@ -1647,6 +1649,8 @@ const ar: Dict = {
     exact: "المبلغ بالضبط",
     owes: "عليه {amount}",
     cancel: "إلغاء",
+    ticket: "التذكرة",
+    autoPrint: "طباعة التذكرة مع كل بيع",
   },
 
   products: {

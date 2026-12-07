@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { longDayLabel, mad, qty as fmtQty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { createSale, quickCustomer } from "../../actions";
@@ -80,6 +80,10 @@ export function Till({
   const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.name === a.name))];
   const [tendered, setTendered] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const ticketRef = useRef<TicketHandle>(null);
+  // Remembered on this tablet: print every ticket as soon as the sale is saved.
+  const [autoPrint, setAutoPrint] = useState(false);
+  useEffect(() => setAutoPrint(localStorage.getItem("dt_autoprint") === "1"), []);
   // Kept between sales, so a whole missed day can be keyed in one after another.
   const [saleDate, setSaleDate] = useState(today);
   const backdated = canBackdate && saleDate !== today;
@@ -322,30 +326,34 @@ export function Till({
 
         <div className="g-till-lines">
           {receipt && !lines.length ? (
-            <div className="g-panel mt-3 space-y-2 text-center" role="status">
-              <p className="font-medium text-[var(--g-good)]">{receipt.message}</p>
-              <p className="text-3xl tabular-nums">
-                {mad(receipt.total)} {t.cur}
-              </p>
-              {receipt.customer && (
-                <p className="g-muted text-sm">
-                  {t.pos.onAccount} · <span className="font-medium text-[var(--color-ivoire)]">{receipt.customer}</span>
+            <div className="space-y-3 py-3" role="status">
+              <div className="g-panel space-y-1 p-3 text-center">
+                <p className="text-sm font-medium text-[var(--g-good)]">{receipt.message}</p>
+                <p className="text-2xl tabular-nums">
+                  {mad(receipt.total)} {t.cur}
                 </p>
-              )}
-              {receipt.tendered != null && (
-                <p className="text-base">
-                  <span className="g-muted">{fill(t.pos.received, { amount: mad(receipt.tendered) })} · {t.pos.change} </span>
-                  <span className="text-xl font-medium tabular-nums">{mad(receipt.tendered - receipt.total)}</span>
-                </p>
-              )}
+                {receipt.customer && (
+                  <p className="g-muted text-sm">
+                    {t.pos.onAccount} · <span className="font-medium text-[var(--color-ivoire)]">{receipt.customer}</span>
+                  </p>
+                )}
+                {receipt.tendered != null && (
+                  <p>
+                    <span className="g-muted text-sm">{fill(t.pos.received, { amount: mad(receipt.tendered) })} · {t.pos.change} </span>
+                    <span className="text-2xl font-medium tabular-nums">{mad(receipt.tendered - receipt.total)}</span>
+                  </p>
+                )}
+              </div>
               {receipt.no && (
-                <a href={`/gestion/print/receipt/${receipt.no}?print=1`} target="_blank" rel="noopener" className="g-btn g-btn-ghost mt-2 w-full">
-                  {t.sale.printReceipt}
-                </a>
+                <TicketPreview
+                  key={receipt.no}
+                  ref={ticketRef}
+                  no={receipt.no}
+                  given={receipt.tendered}
+                  printOnLoad={autoPrint}
+                  label={t.pos.ticket}
+                />
               )}
-              <button type="button" className="g-btn mt-2 w-full" onClick={() => setReceipt(null)}>
-                {t.pos.nextCustomer}
-              </button>
             </div>
           ) : !lines.length ? (
             <p className="g-muted py-10 text-center text-sm">{t.pos.tapToStart}</p>
@@ -479,6 +487,31 @@ export function Till({
             </ul>
           )}
         </div>
+
+        {receipt && !lines.length && (
+          <div className="g-till-foot">
+            {receipt.no && (
+              <button type="button" className="g-btn g-btn-ghost g-till-big" onClick={() => ticketRef.current?.print()}>
+                🖨 {t.sale.printReceipt}
+              </button>
+            )}
+            <button type="button" className="g-btn g-till-charge" onClick={() => setReceipt(null)}>
+              {t.pos.nextCustomer}
+            </button>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-5 accent-[var(--color-accent)]"
+                checked={autoPrint}
+                onChange={(e) => {
+                  setAutoPrint(e.target.checked);
+                  localStorage.setItem("dt_autoprint", e.target.checked ? "1" : "0");
+                }}
+              />
+              {t.pos.autoPrint}
+            </label>
+          </div>
+        )}
 
         {lines.length > 0 && (
           <div className="g-till-foot">
@@ -740,6 +773,66 @@ function CustomerPicker({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+type TicketHandle = { print: () => void };
+
+/**
+ * The real ticket, as it will print, shown in the basket column. It is the
+ * print page itself in a frame, so printing it from here keeps the till on
+ * screen: no new tab to close on the tablet.
+ */
+function TicketPreview({
+  no,
+  given,
+  printOnLoad,
+  label,
+  ref,
+}: {
+  no: string;
+  given: number | null;
+  printOnLoad: boolean;
+  label: string;
+  ref: Ref<TicketHandle>;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(360);
+  const ready = useRef<Promise<void> | null>(null);
+  const loaded = useRef<() => void>(() => {});
+  if (!ready.current) ready.current = new Promise((r) => (loaded.current = r));
+
+  const print = () =>
+    ready.current!.then(async () => {
+      const win = frame.current?.contentWindow;
+      if (!win) return;
+      await win.document.fonts.ready;
+      win.focus();
+      win.print();
+    });
+  useImperativeHandle(ref, () => ({ print }));
+
+  const src = `/gestion/print/receipt/${encodeURIComponent(no)}?embed=1${given != null ? `&given=${given}` : ""}`;
+  return (
+    <div className="g-ticket">
+      <iframe
+        ref={frame}
+        src={src}
+        title={label}
+        style={{ height }}
+        onLoad={() => {
+          const doc = frame.current?.contentDocument;
+          const sheet = doc?.querySelector<HTMLElement>(".p-sheet");
+          if (sheet) {
+            const fit = () => setHeight(Math.ceil(sheet.getBoundingClientRect().height) + 2);
+            fit();
+            doc!.fonts.ready.then(fit);
+          }
+          loaded.current();
+          if (printOnLoad) print();
+        }}
+      />
     </div>
   );
 }
