@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/gestion/auth";
-import { mad, monthName, monthOf, parseMonth, pct, qty, shiftMonth, today } from "@/lib/gestion/format";
+import { mad, monthLabel, monthName, monthOf, parseMonth, pct, qty, shiftMonth, today, weekdayName } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getDashboard } from "@/lib/gestion/queries";
+import { getDashboard, getSalesTiming } from "@/lib/gestion/queries";
 import { Empty, PageHeader, Section, Stat } from "../../../_components/ui";
 import { Breakdown } from "../breakdown";
 
@@ -21,7 +21,7 @@ export default async function SalesReportPage({ searchParams }: PageProps<"/gest
   const thisYear = Number(today().slice(0, 4));
   const year = Number.isInteger(raw) && raw > 2000 && raw < 2100 ? raw : thisYear;
   const m = month ? Number(month.slice(5)) : undefined;
-  const [d, lang, t] = await Promise.all([getDashboard(year, m), getLang(), getT()]);
+  const [d, timing, lang, t] = await Promise.all([getDashboard(year, m), getSalesTiming(year, m), getLang(), getT()]);
 
   const rows = m ? [d.months[m - 1]] : d.months;
   const sum = (k: "revenue" | "cogs" | "expenses" | "payroll" | "items" | "losses") => rows.reduce((s, r) => s + r[k], 0);
@@ -145,6 +145,20 @@ export default async function SalesReportPage({ searchParams }: PageProps<"/gest
         <Breakdown title={t.dash.byChannel} rows={d.byChannel} />
         <Breakdown title={t.dash.byCategory} rows={d.byCategory} />
         <Breakdown title={t.dash.expByCategory} rows={d.byExpense} />
+      </div>
+
+      <div>
+        <div className="grid gap-x-6 lg:grid-cols-2">
+          <Breakdown
+            title={fill(t.dash.byHour, { year: month ? monthLabel(month, lang) : year })}
+            rows={timing.byHour.map((r) => ({ label: `${String(r.h).padStart(2, "0")}h · ${fill(t.dash.tickets, { n: r.tickets })}`, amount: r.amount }))}
+          />
+          <Breakdown
+            title={fill(t.dash.byWeekday, { year: month ? monthLabel(month, lang) : year })}
+            rows={timing.byWeekday.map((r) => ({ label: `${weekdayName(r.d, lang)} · ${fill(t.dash.tickets, { n: r.tickets })}`, amount: r.amount }))}
+          />
+        </div>
+        <p className="g-muted mt-3 text-xs">{t.dash.hourHint}</p>
       </div>
 
       <Section title={t.dash.bestSellers}>

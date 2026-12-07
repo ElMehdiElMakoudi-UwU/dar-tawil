@@ -783,6 +783,48 @@ export async function getAttention() {
   };
 }
 
+/* ── admin: restocking ────────────────────────────────────────────── */
+
+/** Active products with their stock now and what left in sales over the last `days` days (returns net out). */
+export async function getRestockRows(days: number) {
+  await requireAdmin();
+  return sql<{
+    id: number; sku: string; name: string; unit: string; unit_cost: number; reorder_level: number;
+    in_stock: number; sold: number; last_sale: string | null;
+  }[]>`
+    select p.id, p.sku, p.name, p.unit, p.unit_cost, p.reorder_level, ${inStock} as in_stock,
+           coalesce((select sum(x.qty * x.factor) from sales x where x.product_id = p.id and x.date > ${today()}::date - ${days}::int), 0) as sold,
+           (select max(x.date) from sales x where x.product_id = p.id and x.return_of is null) as last_sale
+    from products p ${stockJoin}
+    where p.active
+    order by p.category nulls last, p.name
+  `;
+}
+
+/**
+ * A year's (or one month's) sales by hour of the day and by day of the week. The hour comes
+ * from when the sale was keyed in, so only sales keyed in on their own day count there.
+ */
+export async function getSalesTiming(year: number, month?: number) {
+  await requireAdmin();
+  const { from, to } = month ? monthRange(`${year}-${String(month).padStart(2, "0")}`) : { from: `${year}-01-01`, to: `${year}-12-31` };
+  const local = sql`(s.created_at at time zone 'Africa/Casablanca')`;
+  const net = sql`s.qty * s.unit_price * (1 - s.discount_pct / 100)`;
+  const [byHour, byWeekday] = await Promise.all([
+    sql<{ h: number; amount: number; tickets: number }[]>`
+      select extract(hour from ${local})::int as h, sum(${net}) as amount, count(distinct s.order_no)::int as tickets
+      from sales s where s.date between ${from} and ${to} and s.return_of is null and ${local}::date = s.date
+      group by 1 order by 1
+    `,
+    sql<{ d: number; amount: number; tickets: number }[]>`
+      select extract(isodow from s.date)::int as d, sum(${net}) as amount, count(distinct s.order_no)::int as tickets
+      from sales s where s.date between ${from} and ${to} and s.return_of is null
+      group by 1 order by 1
+    `,
+  ]);
+  return { byHour, byWeekday };
+}
+
 /* ── admin: audit log ─────────────────────────────────────────────── */
 
 export async function getAuditLog(month: string) {
