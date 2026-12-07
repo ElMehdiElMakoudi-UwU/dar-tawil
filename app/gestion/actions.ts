@@ -12,6 +12,7 @@ import { fill, isLang, langs, type Dict } from "@/lib/gestion/i18n";
 import { today } from "@/lib/gestion/format";
 import { getT, LANG_COOKIE } from "@/lib/gestion/lang";
 import { adjustReasons } from "@/lib/gestion/adjust";
+import { audit, changes } from "@/lib/gestion/audit";
 import { chargeKinds, chargePeriods } from "@/lib/gestion/charges";
 import { openingCost } from "@/lib/gestion/packaging";
 import { businessKeys, getPackagingMonth, orderStatuses } from "@/lib/gestion/queries";
@@ -23,6 +24,7 @@ import { insertSale, linesTotal, parseLines } from "@/lib/gestion/sale-lines";
  */
 
 const refresh = () => revalidatePath("/gestion", "layout");
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /* ── language ───────────────────────────────────────────────────────── */
 
@@ -149,9 +151,11 @@ export async function createSale(_: FormState, fd: FormData): Promise<FormState>
     const f = saleFields(fd, t, user.role);
     // Put on a customer's account: the debt has to belong to someone.
     if (!f.paid && !f.customerName) throw new InputError("customerForCredit");
-    orderNo = await sql.begin(async (tx) =>
-      insertSale(tx, { ...f, customerId: await customerId(tx, f.customerName), userId: user.id }),
-    );
+    orderNo = await sql.begin(async (tx) => {
+      const no = await insertSale(tx, { ...f, customerId: await customerId(tx, f.customerName), userId: user.id });
+      if (f.day !== today()) await audit(tx, user.id, "sale_backdated", no, { date: f.day, total: round2(linesTotal(f.lines)) });
+      return no;
+    });
     refresh();
     return fill(t.ok.orderSaved, { no: orderNo });
   });
@@ -185,6 +189,14 @@ export async function updateSale(_: FormState, fd: FormData): Promise<FormState>
         select coalesce(sum(amount), 0) as received from sale_payments where order_no = ${no}
       `;
       if (received > linesTotal(f.lines) + 0.005) throw new InputError("receivedOverTotal", { amount: received.toFixed(2) });
+
+      const [before] = await tx<{ date: string; total: number; payment: string | null; paid: boolean; lines: number }[]>`
+        select min(date) as date, round(sum(qty * unit_price * (1 - discount_pct / 100)), 2) as total,
+               min(payment) as payment, bool_and(paid) as paid, count(*)::int as lines
+        from sales where order_no = ${no}
+      `;
+      const after = { date: f.day, total: round2(linesTotal(f.lines)), payment: f.payment, paid: f.paid, lines: f.lines.length };
+      await audit(tx, user.id, "sale_edited", no, changes(before, after));
 
       // Same number and author; costs are the products' current ones, as when an order is edited.
       await tx`delete from sales where order_no = ${no}`;
@@ -223,6 +235,7 @@ export async function setOrderPaid(_: FormState, fd: FormData): Promise<FormStat
     if (!paid && user.role !== "admin") throw new InputError("unpaidAdmin");
     await sql.begin(async (tx) => {
       if (paid) await settleRest(tx, orderNo, user.id);
+      else await audit(tx, user.id, "sale_unpaid", orderNo);
       await tx`update sales set paid = ${paid} where order_no = ${orderNo}`;
       // A sale made from a delivered order: keep the order in step.
       await tx`update orders set paid = ${paid} where sale_no = ${orderNo}`;
@@ -252,7 +265,7 @@ async function settleRest(tx: TransactionSql<any>, orderNo: string, userId: numb
 }
 
 export async function deleteSale(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
     await sql.begin(async (tx) => {
       const [line] = await tx<{ order_no: string }[]>`select order_no from sales where id = ${id(fd)} for update`;
@@ -263,7 +276,12 @@ export async function deleteSale(_: FormState, fd: FormData): Promise<FormState>
         select i.no from invoices i join sales r on r.order_no = i.order_no where r.return_of = ${id(fd)} limit 1
       `;
       if (inv) throw new InputError("invoiced", { no: inv.no });
-      const [s] = await tx<{ order_no: string }[]>`delete from sales where id = ${id(fd)} returning order_no`;
+      const [s] = await tx<{ order_no: string; sku: string; qty: number; unit: string; total: number }[]>`
+        delete from sales where id = ${id(fd)}
+        returning order_no, (select sku from products where id = product_id) as sku, qty, unit,
+                  round(qty * unit_price * (1 - discount_pct / 100), 2) as total
+      `;
+      if (s) await audit(tx, user.id, "sale_line_deleted", s.order_no, { product: s.sku, qty: `${s.qty} ${s.unit}`, total: s.total });
       // Its last line gone: so is the money received on it.
       if (s) await tx`delete from sale_payments where order_no = ${s.order_no} and not exists (select 1 from sales where order_no = ${s.order_no})`;
     });
@@ -291,9 +309,10 @@ export async function createReturn(_: FormState, fd: FormData): Promise<FormStat
     await sql.begin(async (tx) => {
       const lines = await tx<{
         id: number; product_id: number; qty: number; unit: string; factor: number; unit_cost: number;
-        paid: boolean; return_of: number | null; returned: number;
+        paid: boolean; return_of: number | null; returned: number; net: number;
       }[]>`
         select s.id, s.product_id, s.qty, s.unit, s.factor, s.unit_cost, s.paid, s.return_of,
+               s.unit_price * (1 - s.discount_pct / 100) as net,
                coalesce((select -sum(r.qty) from sales r where r.return_of = s.id), 0) as returned
         from sales s where s.order_no = ${no} order by s.id for update
       `;
@@ -310,6 +329,7 @@ export async function createReturn(_: FormState, fd: FormData): Promise<FormStat
       }
 
       returnNo = (await tx<{ no: string }[]>`select 'R' || lpad(nextval('return_seq')::text, 5, '0') as no`)[0].no;
+      await audit(tx, user.id, "return_created", returnNo, { of: no, total: round2(back.reduce((s, l) => s + l.back * l.net, 0)), restock });
       for (const l of back) {
         const [r] = await tx<{ id: number }[]>`
           insert into sales (date, order_no, customer_id, channel, product_id, variant, qty, unit, factor, unit_price,
@@ -591,9 +611,13 @@ export async function markOrderPaid(_: FormState, fd: FormData): Promise<FormSta
 
 /** Its sale, if delivered, stays: that money really came in. */
 export async function deleteOrder(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
-    await sql`delete from orders where id = ${id(fd)}`;
+    const [o] = await sql<{ no: string; customer: string | null; due_date: string }[]>`
+      delete from orders where id = ${id(fd)}
+      returning no, (select name from customers where id = customer_id) as customer, due_date
+    `;
+    if (o) await audit(sql, user.id, "order_deleted", o.no, { customer: o.customer, date: o.due_date });
     refresh();
     return t.ok.deleted;
   });
@@ -602,7 +626,7 @@ export async function deleteOrder(_: FormState, fd: FormData): Promise<FormState
 /* ── products ─────────────────────────────────────────────────────── */
 
 export async function saveProduct(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   const result = await handle(async (t) => {
     const productId = Number(fd.get("id")) || null;
     const values = {
@@ -621,6 +645,12 @@ export async function saveProduct(_: FormState, fd: FormData): Promise<FormState
     await sql.begin(async (tx) => {
       let pid = productId;
       if (pid) {
+        const [before] = await tx<{ price: number; unit_cost: number; opening_stock: number }[]>`
+          select price, unit_cost, opening_stock from products where id = ${pid} for update
+        `;
+        const { price, unit_cost, opening_stock } = values;
+        const diff = before ? changes(before, { price, unit_cost, opening_stock }) : {};
+        if (Object.keys(diff).length) await audit(tx, user.id, "product_changed", values.sku, diff);
         await tx`update products set ${tx(values)} where id = ${pid}`;
         await tx`delete from product_variants where product_id = ${pid}`;
       } else {
@@ -693,8 +723,8 @@ export async function createAdjustment(_: FormState, fd: FormData): Promise<Form
     const entered = number(fd, "qty", { required: true, min: reason === "other" ? undefined : 0, label: t.field.quantity })!;
 
     const moved = await sql.begin(async (tx) => {
-      const [p] = await tx<{ stock: number; unit_cost: number; unit: string }[]>`
-        select p.unit_cost, p.unit,
+      const [p] = await tx<{ stock: number; unit_cost: number; unit: string; sku: string }[]>`
+        select p.unit_cost, p.unit, p.sku,
                p.opening_stock
                  + coalesce((select sum(qty) from purchase_lines where product_id = p.id), 0)
                  - coalesce((select sum(qty * factor) from sales where product_id = p.id), 0)
@@ -708,6 +738,7 @@ export async function createAdjustment(_: FormState, fd: FormData): Promise<Form
         insert into stock_adjustments (date, product_id, qty, reason, unit_cost, notes, created_by)
         values (${day}, ${productId}, ${qty}, ${reason}, ${p.unit_cost}, ${notes}, ${user.id})
       `;
+      await audit(tx, user.id, "stock_adjusted", p.sku, { reason, qty: `${qty} ${p.unit}`, date: day });
       return { qty, unit: p.unit };
     });
     if (!moved) {
@@ -724,7 +755,7 @@ export async function createAdjustment(_: FormState, fd: FormData): Promise<Form
  * by a stock control goes with the control.
  */
 export async function deleteAdjustment(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
     const adjustmentId = id(fd);
     const [a] = await sql<{ sale_id: number | null; control_id: number | null }[]>`
@@ -733,8 +764,12 @@ export async function deleteAdjustment(_: FormState, fd: FormData): Promise<Form
     if (!a) throw new InputError("missing");
     if (a.sale_id) throw new InputError("adjustFromReturn");
     if (a.control_id) throw new InputError("adjustFromControl");
-    const del = await sql`delete from stock_adjustments where id = ${adjustmentId} and sale_id is null and control_id is null`;
+    const del = await sql<{ sku: string; reason: string; qty: number; date: string }[]>`
+      delete from stock_adjustments where id = ${adjustmentId} and sale_id is null and control_id is null
+      returning (select sku from products where id = product_id) as sku, reason, qty, date
+    `;
     if (del.count !== 1) throw new InputError("missing");
+    await audit(sql, user.id, "adjustment_deleted", del[0].sku, { reason: del[0].reason, qty: del[0].qty, date: del[0].date });
     refresh();
     return t.ok.deleted;
   });
@@ -783,10 +818,11 @@ export async function quickCustomer(_: FormState, fd: FormData): Promise<FormSta
 }
 
 export async function deleteCustomer(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
     // Their sales stay; they just lose the customer name.
-    await sql`delete from customers where id = ${id(fd)}`;
+    const [c] = await sql<{ name: string }[]>`delete from customers where id = ${id(fd)} returning name`;
+    if (c) await audit(sql, user.id, "customer_deleted", c.name);
     refresh();
     return t.ok.deleted;
   });
@@ -854,17 +890,23 @@ export async function savePurchase(_: FormState, fd: FormData): Promise<FormStat
 }
 
 export async function setPurchasePaid(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
-    await sql`update purchases set paid = ${fd.get("paid") === "true"} where id = ${id(fd)}`;
+    const paid = fd.get("paid") === "true";
+    const [p] = await sql<{ supplier: string | null; date: string }[]>`update purchases set paid = ${paid} where id = ${id(fd)} returning supplier, date`;
+    if (p) await audit(sql, user.id, "purchase_paid", id(fd), { supplier: p.supplier, date: p.date, paid });
     refresh();
   });
 }
 
 export async function deletePurchase(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
-    await sql`delete from purchases where id = ${id(fd)}`;
+    const [p] = await sql<{ supplier: string | null; date: string; total: number }[]>`
+      delete from purchases where id = ${id(fd)}
+      returning supplier, date, (select round(coalesce(sum(qty * unit_cost), 0), 2) from purchase_lines where purchase_id = purchases.id) as total
+    `;
+    if (p) await audit(sql, user.id, "purchase_deleted", id(fd), p);
     refresh();
     return t.ok.deleted;
   });
@@ -942,9 +984,10 @@ export async function createExpense(_: FormState, fd: FormData): Promise<FormSta
 }
 
 export async function deleteExpense(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
-    await sql`delete from expenses where id = ${id(fd)}`;
+    const [e] = await sql<{ date: string; category: string; amount: number }[]>`delete from expenses where id = ${id(fd)} returning date, category, amount`;
+    if (e) await audit(sql, user.id, "expense_deleted", e.category, e);
     refresh();
     return t.ok.deleted;
   });
@@ -1196,9 +1239,13 @@ export async function createPayment(_: FormState, fd: FormData): Promise<FormSta
 }
 
 export async function deletePayment(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
-    await sql`delete from payroll where id = ${id(fd)}`;
+    const [p] = await sql<{ employee: string; period: string; kind: string; amount: number }[]>`
+      delete from payroll where id = ${id(fd)}
+      returning (select name from employees where id = employee_id) as employee, period, kind, amount
+    `;
+    if (p) await audit(sql, user.id, "payroll_deleted", p.employee, { period: p.period, kind: p.kind, amount: p.amount });
     refresh();
     return t.ok.deleted;
   });
@@ -1224,9 +1271,12 @@ export async function createMovement(_: FormState, fd: FormData): Promise<FormSt
 }
 
 export async function deleteMovement(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   return handle(async (t) => {
-    await sql`delete from cash_movements where id = ${id(fd)}`;
+    const [m] = await sql<{ date: string; account: string; direction: string; category: string; amount: number }[]>`
+      delete from cash_movements where id = ${id(fd)} returning date, account, direction, category, amount
+    `;
+    if (m) await audit(sql, user.id, "movement_deleted", m.category, m);
     refresh();
     return t.ok.deleted;
   });
@@ -1238,10 +1288,14 @@ export async function saveCount(_: FormState, fd: FormData): Promise<FormState> 
     const day = date(fd, "date", t.field.date);
     const counted = number(fd, "counted", { required: true, min: 0, label: t.field.counted })!;
     const notes = text(fd, "notes");
-    await sql`
-      insert into cash_counts (date, counted, notes, created_by) values (${day}, ${counted}, ${notes}, ${user.id})
-      on conflict (date) do update set counted = excluded.counted, notes = excluded.notes
-    `;
+    await sql.begin(async (tx) => {
+      const [before] = await tx<{ counted: number }[]>`select counted from cash_counts where date = ${day} for update`;
+      if (before && before.counted !== counted) await audit(tx, user.id, "count_changed", day, { counted: [before.counted, counted] });
+      await tx`
+        insert into cash_counts (date, counted, notes, created_by) values (${day}, ${counted}, ${notes}, ${user.id})
+        on conflict (date) do update set counted = excluded.counted, notes = excluded.notes
+      `;
+    });
     refresh();
   });
 }
@@ -1313,9 +1367,14 @@ export async function updateUser(_: FormState, fd: FormData): Promise<FormState>
     if (userId === me.id && (role !== "admin" || !active)) {
       throw new InputError("ownAdmin");
     }
+    const newPassword = String(fd.get("password") ?? "");
+    const [before] = await sql<{ name: string; role: string; active: boolean }[]>`select name, role, active from users where id = ${userId}`;
+    if (!before) throw new InputError("missing");
+    const diff = changes({ role: before.role, active: before.active }, { role, active });
+    if (newPassword) diff.password_reset = true;
+    if (Object.keys(diff).length) await audit(sql, me.id, "user_changed", before.name, diff);
     await sql`update users set role = ${role}, lang = ${lang}, active = ${active} where id = ${userId}`;
     if (!active) await endAllSessions(userId);
-    const newPassword = String(fd.get("password") ?? "");
     if (newPassword) {
       await sql`update users set password_hash = ${await bcrypt.hash(passwordField(fd), 12)} where id = ${userId}`;
       if (userId !== me.id) await endAllSessions(userId);

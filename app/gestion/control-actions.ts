@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { audit } from "@/lib/gestion/audit";
 import { requireAdmin } from "@/lib/gestion/auth";
 import { evaluate, gapReasons, type GapReason } from "@/lib/gestion/control";
 import { getControlLines, posStock } from "@/lib/gestion/controls";
@@ -229,11 +230,14 @@ export async function reviewControl(_: FormState, fd: FormData): Promise<FormSta
 
 /** Only an open control: it takes back the adjustments it made at the start. */
 export async function deleteControl(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const user = await requireAdmin();
   const state = await handle(async () => {
     const controlId = id(fd);
     await openControl(controlId);
-    await sql`delete from stock_controls where id = ${controlId} and status = 'open'`;
+    const [c] = await sql<{ label: string; start_date: string }[]>`
+      delete from stock_controls where id = ${controlId} and status = 'open' returning label, start_date
+    `;
+    if (c) await audit(sql, user.id, "control_deleted", c.label, { date: c.start_date });
     refresh();
   });
   if (state?.error) return state;
