@@ -873,14 +873,16 @@ select.g-input {
 .g-table th {
   text-align: start;
   font-weight: 600;
-  font-size: 0.72rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--g-soft);
+  font-size: 0.8rem;
   background: var(--g-bg);
-  padding: 0.65rem 0.9rem;
+  padding: 0.7rem 1rem;
   white-space: nowrap;
-  border-bottom: 1px solid var(--g-line);
+  border-bottom: 1px solid var(--g-line-strong);
+}
+/* Faint vertical rules so each column reads as its own lane. */
+.g-table th + th,
+.g-table td + td {
+  border-inline-start: 1px solid var(--g-line);
 }
 /* A header with a one-line explanation under it (where the number comes from). */
 .g-table th:has(.g-th-hint) {
@@ -898,7 +900,7 @@ select.g-input {
   opacity: 0.85;
 }
 .g-table td {
-  padding: 0.65rem 0.9rem;
+  padding: 0.65rem 1rem;
   border-top: 1px solid var(--g-line);
   vertical-align: middle;
 }
@@ -907,6 +909,9 @@ select.g-input {
 }
 .g-table tbody tr {
   transition: background-color 0.1s;
+}
+.g-table tbody tr:nth-child(even) > td {
+  background: color-mix(in srgb, var(--g-bg) 55%, transparent);
 }
 .g-table tbody tr:hover > td {
   background: color-mix(in srgb, var(--color-brou) 70%, transparent);
