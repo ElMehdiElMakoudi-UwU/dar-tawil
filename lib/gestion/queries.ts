@@ -180,9 +180,9 @@ export async function getSales(month: string) {
   `;
 }
 
-export async function getTodaySummary() {
+/** Sales KPIs for one day (YYYY-MM-DD); today by default. */
+export async function getTodaySummary(day = today()) {
   await requireUser();
-  const day = today();
   const [row] = await sql<{ lines: number; orders: number; total: number; unpaid: number }[]>`
     select count(*)::int as lines, count(distinct order_no) filter (where return_of is null)::int as orders,
            coalesce(sum(qty * unit_price * (1 - discount_pct / 100)), 0) as total,

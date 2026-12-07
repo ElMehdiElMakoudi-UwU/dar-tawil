@@ -14,14 +14,17 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).nav.today };
 }
 
-export default async function TodayPage() {
+export default async function TodayPage({ searchParams }: PageProps<"/gestion">) {
   const user = await requireUser();
   // Staff have no dashboard: they land on the till.
   if (user.role !== "admin") redirect("/gestion/pos");
   const [lang, t] = await Promise.all([getLang(), getT()]);
-  const day = today();
+  const now = today();
+  const { day: picked } = await searchParams;
+  // Any past day via ?day=YYYY-MM-DD; with none (or a bad one), today.
+  const day = typeof picked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(picked) && !Number.isNaN(Date.parse(picked)) && picked <= now ? picked : now;
   const [summary, sales, products, open] = await Promise.all([
-    getTodaySummary(),
+    getTodaySummary(day),
     getSales(monthOf(day)),
     getProducts({ activeOnly: true }),
     getOpenOrders(),
@@ -29,11 +32,17 @@ export default async function TodayPage() {
   const todays = sales.filter((s) => s.date === day);
   const low = products.filter((p) => p.in_stock <= p.reorder_level);
   // Includes late ones: still to be handed over.
-  const dueOrders = open.filter((o) => o.due_date <= day);
+  const dueOrders = day === now ? open.filter((o) => o.due_date <= day) : [];
 
   return (
     <>
       <PageHeader title={fill(t.today.hello, { name: user.name.split(" ")[0] })} sub={dateLabel(day, lang)}>
+        <form method="get" className="flex items-center gap-2">
+          <input type="date" name="day" defaultValue={day} max={now} className="g-input" aria-label={t.common.date} required />
+          <button type="submit" className="g-btn g-btn-ghost">
+            {t.period.show}
+          </button>
+        </form>
         <Link href="/gestion/pos" className="g-btn">
           {t.nav.till}
         </Link>

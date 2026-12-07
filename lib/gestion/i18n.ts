@@ -299,9 +299,9 @@ const fr = {
     hello: "Bonjour, {name}",
     salesToday: "Ventes du jour",
     lines: "{n} ligne(s)",
-    unpaidToday: "Impayé aujourd’hui",
+    unpaidToday: "Impayé du jour",
     todaysOrders: "Commandes du jour",
-    noSales: "Aucune vente aujourd’hui.",
+    noSales: "Aucune vente ce jour-là.",
     runningLow: "Stock bas",
   },
 
@@ -1583,9 +1583,9 @@ const ar: Dict = {
     hello: "مرحبًا، {name}",
     salesToday: "مبيعات اليوم",
     lines: "{n} سطر",
-    unpaidToday: "غير مؤدى اليوم",
+    unpaidToday: "غير مؤدى في هذا اليوم",
     todaysOrders: "طلبيات اليوم",
-    noSales: "لا مبيعات اليوم بعد.",
+    noSales: "لا مبيعات في هذا اليوم.",
     runningLow: "مخزون منخفض",
   },
 
