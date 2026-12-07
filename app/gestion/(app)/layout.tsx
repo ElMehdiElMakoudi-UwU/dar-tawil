@@ -44,6 +44,7 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
             { href: "/gestion/stock", label: t.nav.stock },
             ...(isAdmin
               ? [
+                  { href: "/gestion/admin/restock", label: t.nav.restock },
                   { href: "/gestion/stock-control", label: t.nav.stockControl },
                   { href: "/gestion/stock-control/tolerances", label: t.control.tolerances },
                   { href: "/gestion/admin/packaging", label: t.nav.packaging },

@@ -15,7 +15,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function PurchasesPage({ searchParams }: PageProps<"/gestion/admin/purchases">) {
   await requireAdmin();
-  const month = parseMonth((await searchParams).month);
+  const sp = await searchParams;
+  const month = parseMonth(sp.month);
+  // ?lines=12:5,30:2 — product id : quantity, from the restock page.
+  const initial = (typeof sp.lines === "string" ? sp.lines.split(",") : [])
+    .map((pair) => pair.split(":").map(Number))
+    .filter(([id, q]) => Number.isInteger(id) && id > 0 && q > 0)
+    .map(([productId, qty]) => ({ productId, qty }));
   const [rows, products, suppliers, lang, t] = await Promise.all([
     getPurchases(month),
     getProductsAdmin(),
@@ -37,6 +43,7 @@ export default async function PurchasesPage({ searchParams }: PageProps<"/gestio
           products={products.filter((p) => p.active).map(({ id, sku, name, unit, unit_cost }) => ({ id, sku, name, unit, unit_cost }))}
           suppliers={suppliers}
           today={today()}
+          initial={initial}
         />
       </Section>
 

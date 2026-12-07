@@ -27,11 +27,14 @@ export function PurchaseForm({
   suppliers,
   today,
   purchase,
+  initial,
 }: {
   products: Product[];
   suppliers: string[];
   today: string;
   purchase?: Saved;
+  /** A new purchase's lines to start from (the restock page's suggestion), at each product's current cost. */
+  initial?: { productId: number; qty: number }[];
 }) {
   const t = useT();
   const [state, run, pending] = useActionState(savePurchase, undefined);
@@ -39,7 +42,9 @@ export function PurchaseForm({
   const [lines, setLines] = useState<Line[]>(() =>
     purchase
       ? purchase.lines.map((l) => ({ key: nextKey++, productId: l.productId, qty: String(l.qty), unitCost: String(l.unitCost) }))
-      : [blankLine()],
+      : initial?.length
+        ? initial.map((l) => ({ key: nextKey++, productId: l.productId, qty: String(l.qty), unitCost: String(products.find((p) => p.id === l.productId)?.unit_cost ?? "") }))
+        : [blankLine()],
   );
   const [formKey, setFormKey] = useState(0);
 

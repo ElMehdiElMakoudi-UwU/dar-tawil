@@ -9,7 +9,8 @@
     "migrate": "node scripts/migrate.mjs",
     "seed:demo": "node scripts/seed-demo.mjs",
     "restore": "node scripts/restore-backup.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test lib/gestion/*.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

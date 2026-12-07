@@ -51,6 +51,11 @@ export function monthLabel(month: string, lang: Lang) {
   return utc(month).toLocaleDateString(dateLocale[lang], { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
+/** Day of the week from its ISO number (1 = Monday): "lundi". 2024-01-01 was a Monday. */
+export function weekdayName(isodow: number, lang: Lang) {
+  return new Date(Date.UTC(2024, 0, isodow)).toLocaleDateString(dateLocale[lang], { weekday: "long", timeZone: "UTC" });
+}
+
 /** "28 sept." — a day within the month or year on screen. */
 export function dayLabel(date: string, lang: Lang) {
   return utc(date).toLocaleDateString(dateLocale[lang], { day: "numeric", month: "short", timeZone: "UTC" });

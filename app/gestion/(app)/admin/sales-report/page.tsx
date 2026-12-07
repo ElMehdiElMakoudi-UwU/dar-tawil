@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/gestion/auth";
-import { mad, monthName, pct, qty, today } from "@/lib/gestion/format";
+import { mad, monthName, pct, qty, today, weekdayName } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getDashboard } from "@/lib/gestion/queries";
+import { getDashboard, getSalesTiming } from "@/lib/gestion/queries";
 import { Empty, PageHeader, Section, Stat } from "../../../_components/ui";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +16,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
   const raw = Number((await searchParams).year);
   const thisYear = Number(today().slice(0, 4));
   const year = Number.isInteger(raw) && raw > 2000 && raw < 2100 ? raw : thisYear;
-  const [d, lang, t] = await Promise.all([getDashboard(year), getLang(), getT()]);
+  const [d, timing, lang, t] = await Promise.all([getDashboard(year), getSalesTiming(year), getLang(), getT()]);
 
   const sum = (k: "revenue" | "cogs" | "expenses" | "payroll" | "items" | "losses") => d.months.reduce((s, m) => s + m[k], 0);
   const revenue = sum("revenue");
@@ -122,6 +122,20 @@ export default async function DashboardPage({ searchParams }: PageProps<"/gestio
         <Breakdown title={t.dash.byChannel} rows={d.byChannel} />
         <Breakdown title={t.dash.byCategory} rows={d.byCategory} />
         <Breakdown title={t.dash.expByCategory} rows={d.byExpense} />
+      </div>
+
+      <div>
+        <div className="grid gap-x-6 lg:grid-cols-2">
+          <Breakdown
+            title={fill(t.dash.byHour, { year })}
+            rows={timing.byHour.map((r) => ({ label: `${String(r.h).padStart(2, "0")}h · ${fill(t.dash.tickets, { n: r.tickets })}`, amount: r.amount }))}
+          />
+          <Breakdown
+            title={fill(t.dash.byWeekday, { year })}
+            rows={timing.byWeekday.map((r) => ({ label: `${weekdayName(r.d, lang)} · ${fill(t.dash.tickets, { n: r.tickets })}`, amount: r.amount }))}
+          />
+        </div>
+        <p className="g-muted mt-3 text-xs">{t.dash.hourHint}</p>
       </div>
 
       <Section title={t.dash.bestSellers}>
