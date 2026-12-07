@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Amiri, Great_Vibes, IBM_Plex_Sans_Arabic, Jost, Marcellus } from "next/font/google";
 import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
@@ -6,6 +6,7 @@ import { Intro } from "@/components/intro";
 import { ArchClipDefs } from "@/components/ornament";
 import { Motion } from "@/components/motion";
 import { RevealOnScroll } from "@/components/reveal";
+import { ServiceWorker } from "@/components/service-worker";
 import { locales, localeDir, pageAlternates, type Locale } from "@/lib/locales";
 import { site } from "@/lib/site";
 import { indexable } from "@/lib/env";
@@ -52,6 +53,11 @@ const plexArabic = IBM_Plex_Sans_Arabic({
   preload: false,
 });
 
+/* Colours the title bar of the installed app and the mobile browser chrome. */
+export const viewport: Viewport = {
+  themeColor: "#fcfbf8",
+};
+
 export function generateStaticParams() {
   return locales.map((lang) => ({ lang }));
 }
@@ -67,7 +73,8 @@ export async function generateMetadata({
     title: { default: t.meta.title, template: `%s — ${site.name}` },
     description: t.meta.description,
     alternates: pageAlternates(lang),
-    icons: { icon: "/brand/icon.png", apple: "/brand/icon.png" },
+    icons: { icon: "/brand/icon.png", apple: "/pwa/apple-touch-icon.png" },
+    appleWebApp: { capable: true, title: site.name, statusBarStyle: "default" },
     robots: indexable ? undefined : { index: false, follow: false },
     openGraph: {
       type: "website",
@@ -122,6 +129,7 @@ export default async function RootLayout({
         <Footer lang={locale} t={t} />
         <RevealOnScroll />
         <Motion />
+        <ServiceWorker />
       </body>
     </html>
   );

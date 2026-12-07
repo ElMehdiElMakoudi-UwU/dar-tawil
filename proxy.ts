@@ -19,5 +19,5 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // /gestion is the back office: outside the locale scheme (its FR/AR switch is a cookie).
-  matcher: ["/((?!_next|api|gestion|brand|photos|favicon.ico|robots.txt|sitemap.xml).*)"],
+  matcher: ["/((?!_next|api|gestion|brand|photos|pwa|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|sw.js|offline.html).*)"],
 };
