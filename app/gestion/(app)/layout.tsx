@@ -108,6 +108,7 @@ export default async function AppLayout({ children }: LayoutProps<"/gestion">) {
           },
           { href: "/gestion/admin/settings", label: t.nav.settings, icon: "settings" },
           { href: "/gestion/admin/export", label: t.nav.export, icon: "download" },
+          { href: "/gestion/admin/audit", label: t.nav.audit, icon: "clipboard" },
         ],
       },
     );

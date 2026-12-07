@@ -76,7 +76,15 @@ export default async function CashPage({ searchParams }: PageProps<"/gestion/adm
                   return (
                     <tr key={d.date}>
                       <td>{dayLabel(d.date, lang)}</td>
-                      <td className="num">{mad(d.cash_sales)}</td>
+                      <td className="num">
+                        {mad(d.cash_sales)}
+                        {d.by && d.by.length > 1 && (
+                          <div className="g-muted text-xs" title={t.cash.byCashier}>
+                            {d.by.map((b) => `${b.name ?? "—"} ${mad(b.amount)}`).join(" · ")}
+                          </div>
+                        )}
+                        {d.by?.length === 1 && d.by[0].name && <div className="g-muted text-xs">{d.by[0].name}</div>}
+                      </td>
                       <td className="num">{d.counted == null ? <span className="g-muted">{t.cash.notCounted}</span> : mad(d.counted)}</td>
                       <td className={`num font-medium ${diff != null && diff < 0 ? "g-neg" : ""}`}>
                         {diff == null ? "—" : Math.abs(diff) < 0.005 ? t.cash.matches : `${diff > 0 ? "+" : ""}${mad(diff)}`}

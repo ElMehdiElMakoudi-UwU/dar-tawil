@@ -307,3 +307,21 @@ export async function getTolerances() {
     from products where active order by category nulls last, name
   `;
 }
+
+/** Admin: controls closed in the last `days` days with gaps beyond tolerance that were given no reason yet. */
+export async function getUnexplainedGaps(days = 30) {
+  await requireAdmin();
+  const lines = await sql<(ControlLine & { control_id: number; label: string })[]>`
+    select ${lineCols}, c.label from ${lineFrom}
+    where c.status = 'closed' and c.closed_at > now() - make_interval(days => ${days})
+      and l.counted_qty is not null and l.gap_reason is null
+  `;
+  const by = new Map<number, { id: number; label: string; n: number }>();
+  for (const l of lines) {
+    if (!evaluate(l)?.flagged) continue;
+    const c = by.get(l.control_id) ?? { id: l.control_id, label: l.label, n: 0 };
+    c.n++;
+    by.set(l.control_id, c);
+  }
+  return [...by.values()];
+}

@@ -712,18 +712,25 @@ export async function cashDays(from: string, to: string) {
   // Cash that came in per day: sales paid in one go (refunds net out as
   // negative lines), plus deposits and payments on account on the day they
   // were received. A sale paid in several goes counts only through its payments.
-  return sql<{ date: string; cash_sales: number; counted: number | null; count_id: number | null; notes: string | null }[]>`
+  return sql<{
+    date: string; cash_sales: number; counted: number | null; count_id: number | null; notes: string | null;
+    /** Who took that cash in, most first. */
+    by: { name: string | null; amount: number }[] | null;
+  }[]>`
     with c as (
-      select s.date, s.qty * s.unit_price * (1 - s.discount_pct / 100) as amount
+      select s.date, s.created_by, s.qty * s.unit_price * (1 - s.discount_pct / 100) as amount
       from sales s
       where s.date between ${from} and ${to} and s.payment = 'Cash' and s.paid
         and not exists (select 1 from sale_payments sp where sp.order_no = s.order_no)
       union all
-      select date, amount from sale_payments where date between ${from} and ${to} and payment = 'Cash'
+      select date, created_by, amount from sale_payments where date between ${from} and ${to} and payment = 'Cash'
     ),
     d as (select date from c union select date from cash_counts where date between ${from} and ${to})
     select d.date, coalesce((select sum(amount) from c where c.date = d.date), 0) as cash_sales,
-           cc.counted, cc.id as count_id, cc.notes
+           cc.counted, cc.id as count_id, cc.notes,
+           (select json_agg(json_build_object('name', u.name, 'amount', round(x.amount, 2)) order by x.amount desc)
+              from (select created_by, sum(amount) as amount from c where c.date = d.date group by 1) x
+              left join users u on u.id = x.created_by) as by
     from d left join cash_counts cc on cc.date = d.date
     order by d.date desc
   `;
@@ -742,6 +749,51 @@ export async function getCash(month: string) {
   `;
   const days = await cashDays(from, to);
   return { movements, days };
+}
+
+/* ── admin: what needs the manager ────────────────────────────────── */
+
+/**
+ * The Today page's "to deal with" list, in one round trip: orders past their
+ * day, customers who owe for over a month, deliveries not paid, and the last
+ * week's till (days not counted, days short).
+ */
+export async function getAttention() {
+  await requireAdmin();
+  const now = today();
+  const [[r], till] = await Promise.all([
+    sql<{ late: number; debtors: number; old_debt: number; unpaid_purchases: number; unpaid_purchases_total: number }[]>`
+      select
+        (select count(*)::int from orders where status in ${sql(openStatuses)} and due_date < ${now}) as late,
+        (select count(distinct customer_id)::int from (${owedSales(sql`s.date < ${now}::date - 30`)}) o where owed > 0.005) as debtors,
+        (select coalesce(sum(owed), 0) from (${owedSales(sql`s.date < ${now}::date - 30`)}) o) as old_debt,
+        (select count(*)::int from purchases where not paid) as unpaid_purchases,
+        (select coalesce(sum(l.qty * l.unit_cost), 0) from purchases pu join purchase_lines l on l.purchase_id = pu.id where not pu.paid)
+          as unpaid_purchases_total
+    `,
+    // The last 7 days before today: today's till isn't closed yet.
+    cashDays(new Date(Date.parse(now) - 7 * 86_400_000).toISOString().slice(0, 10), new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10)),
+  ]);
+  const uncounted = till.filter((d) => d.counted == null && d.cash_sales > 0);
+  const short = till.filter((d) => d.counted != null && d.counted - d.cash_sales < -0.005);
+  return {
+    ...r,
+    uncounted: uncounted.map((d) => d.date),
+    short: { days: short.length, amount: short.reduce((s, d) => s + d.counted! - d.cash_sales, 0) },
+  };
+}
+
+/* ── admin: audit log ─────────────────────────────────────────────── */
+
+export async function getAuditLog(month: string) {
+  await requireAdmin();
+  const { from, to } = monthRange(month);
+  return sql<{ id: number; at: string; user: string | null; action: string; ref: string | null; detail: Record<string, unknown> }[]>`
+    select a.id, to_char(a.at at time zone 'Africa/Casablanca', 'YYYY-MM-DD HH24:MI') as at, u.name as user, a.action, a.ref, a.detail
+    from audit_log a left join users u on u.id = a.user_id
+    where (a.at at time zone 'Africa/Casablanca')::date between ${from} and ${to}
+    order by a.at desc, a.id desc
+  `;
 }
 
 /* ── admin: dashboard ─────────────────────────────────────────────── */

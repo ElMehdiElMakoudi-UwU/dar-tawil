@@ -172,7 +172,7 @@ export const backupTables = [
   "users", "lists", "settings", "products", "product_variants", "customers", "employees",
   "orders", "order_lines", "sales", "sale_payments", "invoices",
   "purchases", "purchase_lines", "expenses", "charges", "charge_months", "packaging_items", "packaging_receipts", "packaging_counts", "payroll", "cash_movements", "cash_counts", "stock_controls", "stock_adjustments", "stock_control_lines",
-  "catalog_packs", "catalog_variants", "catalog_images",
+  "catalog_packs", "catalog_variants", "catalog_images", "audit_log",
 ] as const;
 export const backupSequences = ["order_seq", "prep_order_seq", "return_seq"] as const;
 
