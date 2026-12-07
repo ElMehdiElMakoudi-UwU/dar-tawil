@@ -71,13 +71,19 @@ export function AppShell({
   const entries = useMemo(() => flatten(sections), [sections]);
   const current = currentHref(pathname, entries);
 
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [savedCollapsed, setCollapsed] = useState(initialCollapsed);
+  // The till runs on a tablet: its sidebar starts folded, whatever the other pages do,
+  // and unfolding it there isn't remembered.
+  const onTill = pathname === "/gestion/pos";
+  const [tillOpen, setTillOpen] = useState(false);
+  const collapsed = onTill ? !tillOpen : savedCollapsed;
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
 
   useEffect(() => setDrawer(false), [pathname]);
 
   const toggleCollapsed = () => {
+    if (onTill) return setTillOpen((o) => !o);
     setCollapsed((c) => {
       const next = !c;
       document.cookie = `dt_nav=${next ? "1" : "0"}; path=/gestion; max-age=${365 * 86_400}; samesite=lax`;
@@ -113,7 +119,7 @@ export function AppShell({
   }, [current, pathname, sections, t]);
 
   return (
-    <div className="g-app" data-collapsed={collapsed || undefined} data-drawer={drawer || undefined}>
+    <div className="g-app" data-collapsed={collapsed || undefined} data-drawer={drawer || undefined} data-till={onTill || undefined}>
       <aside className="g-side" aria-label={t.nav.menu}>
         <div className="g-side-brand">
           <Link href="/gestion" className="g-side-logo" title="Dar Tawil">
@@ -211,7 +217,7 @@ export function AppShell({
               <span className="hidden md:inline">{t.nav.search}</span>
               <kbd className="hidden md:inline">Ctrl K</kbd>
             </button>
-            {quick[0] && (
+            {quick[0] && !onTill && (
               <Link href={quick[0].href} className="g-btn g-btn-sm hidden sm:inline-flex">
                 <Icon name="plus" className="size-4" />
                 {quick[0].label}

@@ -142,6 +142,8 @@ export async function createSale(_: FormState, fd: FormData): Promise<FormState>
   let orderNo: string | undefined;
   const result = await handle(async (t) => {
     const f = saleFields(fd, t, user.role);
+    // Put on a customer's account: the debt has to belong to someone.
+    if (!f.paid && !f.customerName) throw new InputError("customerForCredit");
     orderNo = await sql.begin(async (tx) =>
       insertSale(tx, { ...f, customerId: await customerId(tx, f.customerName), userId: user.id }),
     );
@@ -753,6 +755,26 @@ export async function saveCustomer(_: FormState, fd: FormData): Promise<FormStat
     else await sql`insert into customers ${sql(values)}`;
     refresh();
   });
+}
+
+/**
+ * The till's "new customer" pop-up: a name and maybe a phone, nothing else.
+ * Open to staff, like a sale naming a new customer. Hands the name back so the
+ * till can select it; a name that already exists is simply picked.
+ */
+export async function quickCustomer(_: FormState, fd: FormData): Promise<FormState> {
+  await requireUser();
+  let name: string | undefined;
+  const result = await handle(async (t) => {
+    name = text(fd, "name", { required: true, label: t.field.name })!;
+    const phone = text(fd, "phone");
+    await sql`
+      insert into customers (name, phone) values (${name}, ${phone})
+      on conflict (name) do update set phone = coalesce(customers.phone, excluded.phone)
+    `;
+    refresh();
+  });
+  return result?.ok && name ? { ...result, ref: name } : result;
 }
 
 export async function deleteCustomer(_: FormState, fd: FormData): Promise<FormState> {

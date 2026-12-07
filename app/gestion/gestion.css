@@ -1176,3 +1176,228 @@ html[lang="ar"] .g-shell :is(.g-label, .g-table th, h1, h2, .g-side-heading, .g-
   vertical-align: -0.05rem;
 }
 }
+
+/* ── Till (POS), laid out for a touch tablet ───────────────────────
+ * The page has no header; the products scroll on their own and the basket
+ * is a full-height column whose total and charge button never scroll away.
+ * Two columns from 768px, so a Surface-sized tablet held upright still
+ * gets them side by side. */
+.g-app[data-till] .g-content {
+  max-width: none;
+  padding: 0.75rem;
+}
+.g-till {
+  display: grid;
+  gap: 0.75rem;
+  touch-action: manipulation;
+}
+.g-till button {
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.g-till-products {
+  min-width: 0;
+}
+.g-till-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+.g-till-search {
+  min-height: 3rem;
+  font-size: 1rem;
+}
+.g-till-cats {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.g-till-cats::-webkit-scrollbar {
+  display: none;
+}
+.g-till-cats .g-btn {
+  flex-shrink: 0;
+  min-height: 2.75rem;
+  padding-inline: 1.1rem;
+  white-space: nowrap;
+}
+.g-till-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+  padding: 0.5rem 0.5rem 1rem 0;
+}
+.g-till .g-tile {
+  min-height: 7.5rem;
+  padding: 0.85rem;
+}
+.g-till .g-tile .g-btn {
+  min-height: 3rem;
+}
+.g-till-basket {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--g-surface);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-radius);
+  box-shadow: var(--g-shadow);
+}
+.g-till-basket-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem;
+}
+.g-till-pad {
+  padding: 0 1rem 0.5rem;
+}
+.g-till-lines {
+  flex: 1;
+  min-height: 6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 1rem;
+  border-top: 1px solid var(--g-line);
+}
+.g-till-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem 1rem;
+  border-top: 1px solid var(--g-line);
+  background: color-mix(in srgb, var(--color-brou) 60%, var(--g-surface));
+  border-radius: 0 0 var(--g-radius) var(--g-radius);
+}
+.g-till .g-btn,
+.g-till .g-input,
+.g-sheet .g-btn,
+.g-sheet .g-input {
+  min-height: 2.75rem;
+}
+.g-till-step {
+  width: 2.75rem;
+  padding: 0;
+  font-size: 1.25rem;
+}
+.g-till-big {
+  min-height: 3.25rem !important;
+  font-size: 1rem;
+}
+.g-till-charge {
+  min-height: 4rem;
+  font-size: 1.15rem;
+}
+.g-till-customer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--g-line-strong);
+  border-radius: 8px;
+  background: var(--g-surface);
+}
+@media (min-width: 768px) {
+  .g-till {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    /* Viewport minus the top bar and the content's padding. */
+    height: calc(100dvh - 4rem - 1.5rem);
+  }
+  .g-till-products {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .g-till-filters {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-bottom: 0.25rem;
+    margin-bottom: 0.25rem;
+    background: var(--g-bg);
+  }
+}
+@media (min-width: 1200px) {
+  .g-till {
+    grid-template-columns: minmax(0, 1fr) 25rem;
+  }
+}
+
+/* A bottom sheet on narrow screens, a centred box on wide ones. */
+.g-sheet-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(20 14 9 / 0.4);
+  animation: g-fade 0.12s ease-out;
+}
+.g-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  width: 100%;
+  max-width: 34rem;
+  max-height: 85dvh;
+  padding: 1rem;
+  background: var(--g-surface);
+  border-radius: var(--g-radius) var(--g-radius) 0 0;
+  box-shadow: 0 20px 60px rgb(20 14 9 / 0.3);
+}
+@media (min-width: 640px) {
+  .g-sheet-wrap {
+    align-items: flex-start;
+    padding: 8vh 1rem 1rem;
+  }
+  .g-sheet {
+    border-radius: var(--g-radius);
+    padding: 1.25rem;
+  }
+}
+.g-sheet-list {
+  flex: 1;
+  min-height: 8rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -0.5rem;
+}
+.g-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.5rem;
+  border-radius: 8px;
+}
+.g-sheet-row:hover,
+.g-sheet-row:active {
+  background: var(--color-brou);
+}
+.g-sheet-row[data-current] {
+  background: color-mix(in srgb, var(--color-or) 10%, var(--g-surface));
+  box-shadow: inset 0 0 0 1px var(--color-or);
+}
+
+/* The printed ticket, previewed at its real 80 mm width. */
+.g-ticket {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem 0;
+  background: var(--g-bg);
+  border-radius: 8px;
+}
+.g-ticket iframe {
+  width: 80mm;
+  max-width: 100%;
+  border: 0;
+  background: #fff;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.15);
+}
