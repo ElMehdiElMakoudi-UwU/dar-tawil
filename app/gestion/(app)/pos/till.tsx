@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { longDayLabel, mad, qty as fmtQty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
-import { createSale } from "../../actions";
+import { createSale, quickCustomer } from "../../actions";
 import { useLang, useT } from "../../_components/i18n";
 
 type Product = {
@@ -30,7 +30,10 @@ const lineKey = (productId: number, variant = "") => `${productId}|${variant}`;
 const pieceIsAlt = (p: Product) => !!p.alt_unit && (p.alt_factor ?? 1) < 1;
 /** A variant can also be weighed when stock is kept by weight, not by the piece. */
 const variantWeighable = (p: Product) => !/^(u|pc|pcs|pi[eè]ces?)$/i.test(p.unit.trim());
-type Receipt = { message: string; total: number; tendered: number | null; no?: string };
+type Receipt = { message: string; total: number; tendered: number | null; no?: string; customer?: string };
+type Customer = { name: string; phone: string | null; unpaid: number };
+/** Cash, paid on the spot; or put on a customer's account, to be paid later. */
+type Mode = "cash" | "account";
 
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
 // Filter keys, not labels: a real category could be called "All".
@@ -38,22 +41,26 @@ const ALL = "\u0000all";
 const OTHER = "\u0000other";
 
 /**
- * Counter till: tap a product to add it, adjust the basket, pick how it was
- * paid, charge. Saves through createSale (the only way to record a new sale), so
+ * Counter till, laid out for a touch tablet: products fill the screen, the
+ * basket sits in a full-height column with the total and the charge button
+ * always in reach. A sale is either cash or put on a customer's account
+ * (picked from the list or created on the spot). Tap a product to add it,
+ * adjust the basket, charge. Saves through createSale (the only way to record a new sale), so
  * orders, stock and reports stay in one place.
  */
 export function Till({
   products,
   customers,
   channel,
-  payments,
+  cashPayment,
   today,
   canBackdate = false,
 }: {
   products: Product[];
-  customers: string[];
+  customers: Customer[];
   channel: string;
-  payments: string[];
+  /** The payment name the cash register report counts as cash. */
+  cashPayment: string;
   today: string;
   /** Admins can record a sale on an earlier day, for sales that weren't keyed in on the day. */
   canBackdate?: boolean;
@@ -65,16 +72,18 @@ export function Till({
   const [open, setOpen] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState(ALL);
-  const [payment, setPayment] = useState(payments[0] ?? "");
+  const [mode, setMode] = useState<Mode>("cash");
   const [customer, setCustomer] = useState("");
-  const [paid, setPaid] = useState(true);
+  const [picking, setPicking] = useState(false);
+  // Customers created here since the page loaded, until the server list catches up.
+  const [added, setAdded] = useState<Customer[]>([]);
+  const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.name === a.name))];
   const [tendered, setTendered] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   // Kept between sales, so a whole missed day can be keyed in one after another.
   const [saleDate, setSaleDate] = useState(today);
   const backdated = canBackdate && saleDate !== today;
   const charged = useRef<Omit<Receipt, "message"> | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
 
   const byId = new Map(products.map((p) => [p.id, p]));
   const categories = [ALL, ...new Set(products.map((p) => p.category ?? OTHER))];
@@ -97,8 +106,10 @@ export function Till({
     return num(l.qty) * (factor ?? 1);
   };
   const unitOf = (l: Line, p: Product) => (l.variant ? (l.alt ? p.unit : "pc") : l.alt ? p.alt_unit! : p.unit);
-  const isCash = /cash|esp[eè]ce|نقد/i.test(payment) && !/delivery|livraison|توصيل/i.test(payment);
+  const isCash = mode === "cash";
   const given = num(tendered);
+  // Quick amounts for the cash given: the next round notes above the total.
+  const notes = [...new Set([10, 50, 100, 200].map((n) => Math.ceil((total + 0.001) / n) * n))].filter((n) => n > total).slice(0, 3);
   const change = given - total;
 
   // A successful charge empties the basket and shows the receipt; an error
@@ -110,7 +121,7 @@ export function Till({
       setOpen(null);
       setCustomer("");
       setTendered("");
-      setPaid(true);
+      setMode("cash");
       charged.current = null;
     }
   }, [state]);
@@ -152,9 +163,14 @@ export function Till({
     const fd = new FormData();
     fd.set("date", canBackdate && saleDate ? saleDate : today);
     fd.set("channel", channel);
-    fd.set("payment", payment);
-    fd.set("customer", customer);
-    if (paid) fd.set("paid", "on");
+    if (!isCash && !customer) {
+      setPicking(true);
+      return;
+    }
+    // On account: unpaid, no payment yet; it is recorded when the customer settles.
+    fd.set("payment", isCash ? cashPayment : "");
+    fd.set("customer", isCash ? "" : customer);
+    if (isCash) fd.set("paid", "on");
     fd.set(
       "lines",
       JSON.stringify(
@@ -163,46 +179,49 @@ export function Till({
         })),
       ),
     );
-    charged.current = { total, tendered: isCash && paid && given > 0 ? given : null };
+    charged.current = { total, tendered: isCash && given > 0 ? given : null, customer: isCash ? undefined : customer };
     startTransition(() => run(fd));
   }
 
+  const picked = allCustomers.find((c) => c.name === customer);
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
+    <div className="g-till">
       {/* ── products ─────────────────────────────────── */}
-      <section aria-label={t.pos.products} className="min-w-0 space-y-4">
-        <input
-          ref={searchRef}
-          className="g-input"
-          type="search"
-          placeholder={t.pos.search}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && shown[0]) {
-              e.preventDefault();
-              quickAdd(shown[0]);
-              setSearch("");
-            }
-          }}
-        />
-        {categories.length > 2 && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label={t.common.category}>
-            {categories.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`g-btn g-btn-sm ${c === category ? "" : "g-btn-ghost"}`}
-                aria-pressed={c === category}
-                onClick={() => setCategory(c)}
-              >
-                {categoryLabel(c)}
-              </button>
-            ))}
-          </div>
-        )}
+      <section aria-label={t.pos.products} className="g-till-products">
+        <div className="g-till-filters">
+          <input
+            className="g-input g-till-search"
+            type="search"
+            placeholder={t.pos.search}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown[0]) {
+                e.preventDefault();
+                quickAdd(shown[0]);
+                setSearch("");
+              }
+            }}
+          />
+          {categories.length > 2 && (
+            <div className="g-till-cats" role="group" aria-label={t.common.category}>
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`g-btn ${c === category ? "" : "g-btn-ghost"}`}
+                  aria-pressed={c === category}
+                  onClick={() => setCategory(c)}
+                >
+                  {categoryLabel(c)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         {shown.length ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="g-till-grid">
             {shown.map((p) => {
               const own = lines.filter((l) => l.productId === p.id);
               const inCart = own.reduce((s, l) => s + num(l.qty), 0);
@@ -234,7 +253,7 @@ export function Till({
                           <button
                             key={v.label}
                             type="button"
-                            className={`g-btn g-btn-sm flex-1 flex-col px-2 leading-tight ${n > 0 ? "" : "g-btn-ghost"}`}
+                            className={`g-btn flex-1 flex-col px-2 leading-tight ${n > 0 ? "" : "g-btn-ghost"}`}
                             onClick={() => add(p, v)}
                           >
                             <span className="text-xs">{v.label}{n > 0 && ` ×${fmtQty(n)}`}</span>
@@ -252,7 +271,7 @@ export function Till({
                   <span className="line-clamp-2 font-medium leading-snug">{p.name}</span>
                   <span className="g-muted text-xs">{p.sku}</span>
                   <span className="mt-auto flex items-baseline justify-between gap-2 pt-2">
-                    <span className="tabular-nums font-medium" dir="ltr">
+                    <span className="text-base tabular-nums font-medium" dir="ltr">
                       {mad(pieceIsAlt(p) ? p.alt_price : p.price)}
                       {p.alt_unit && <span className="g-muted text-xs"> /{pieceIsAlt(p) ? p.alt_unit : p.unit}</span>}
                     </span>
@@ -268,22 +287,22 @@ export function Till({
       </section>
 
       {/* ── basket ───────────────────────────────────── */}
-      <section aria-label={t.pos.basket} className="g-card space-y-4 lg:sticky lg:top-6">
-        <div className="flex items-baseline justify-between">
+      <section aria-label={t.pos.basket} className="g-till-basket">
+        <div className="g-till-basket-head">
           <h2 className="text-lg">{t.pos.basket}</h2>
           {lines.length > 0 && (
-            <button type="button" className="g-link-danger" onClick={() => (setLines([]), setOpen(null))}>
+            <button type="button" className="g-btn g-btn-ghost g-btn-sm text-[var(--g-bad)]" onClick={() => (setLines([]), setOpen(null))}>
               {t.pos.clear}
             </button>
           )}
         </div>
 
         {canBackdate && (
-          <div className="space-y-1">
-            <label className="block">
-              <span className="g-label">{t.pos.saleDate}</span>
+          <div className="g-till-pad space-y-1 pt-0">
+            <label className="flex items-center gap-2">
+              <span className="g-muted shrink-0 text-xs">{t.pos.saleDate}</span>
               <input
-                className="g-input"
+                className="g-input py-1"
                 type="date"
                 max={today}
                 value={saleDate}
@@ -301,233 +320,246 @@ export function Till({
           </div>
         )}
 
-        {receipt && !lines.length ? (
-          <div className="g-panel space-y-2 text-center" role="status">
-            <p className="font-medium text-[var(--g-good)]">{receipt.message}</p>
-            <p className="text-2xl tabular-nums">
-              {mad(receipt.total)} {t.cur}
-            </p>
-            {receipt.tendered != null && (
-              <p className="g-muted text-sm">
-                {fill(t.pos.received, { amount: mad(receipt.tendered) })} · {t.pos.change}{" "}
-                <span className="font-medium text-[var(--color-ivoire)] tabular-nums">{mad(receipt.tendered - receipt.total)}</span>
+        <div className="g-till-lines">
+          {receipt && !lines.length ? (
+            <div className="g-panel mt-3 space-y-2 text-center" role="status">
+              <p className="font-medium text-[var(--g-good)]">{receipt.message}</p>
+              <p className="text-3xl tabular-nums">
+                {mad(receipt.total)} {t.cur}
               </p>
-            )}
-            {receipt.no && (
-              <a href={`/gestion/print/receipt/${receipt.no}?print=1`} target="_blank" rel="noopener" className="g-btn g-btn-ghost mt-2 w-full">
-                {t.sale.printReceipt}
-              </a>
-            )}
-            <button type="button" className="g-btn mt-2 w-full" onClick={() => (setReceipt(null), searchRef.current?.focus())}>
-              {t.pos.nextCustomer}
-            </button>
-          </div>
-        ) : !lines.length ? (
-          <p className="g-muted py-6 text-center text-sm">{t.pos.tapToStart}</p>
-        ) : (
-          <ul className="divide-y divide-[var(--g-line)]">
-            {lines.map((l) => {
-              const p = byId.get(l.productId)!;
-              const editing = open === l.key;
-              const changed = num(l.unitPrice) !== listPrice(l, p) || num(l.discount) > 0;
-              const name = lineLabel(l, p);
-              // Product-wide: two variants of one product draw on the same shelf.
-              const used = lines.filter((x) => x.productId === l.productId).reduce((s, x) => s + stockUsed(x), 0);
-              return (
-                <li key={l.key} className="py-3 first:pt-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      className="min-w-0 text-start"
-                      aria-expanded={editing}
-                      onClick={() => setOpen(editing ? null : l.key)}
-                    >
-                      <span className="block truncate font-medium">{name}</span>
-                      <span className="g-muted block text-xs">
-                        <span dir="ltr">
-                          {mad(num(l.unitPrice))}
-                          {unitOf(l, p) !== "U" && ` /${unitOf(l, p)}`}
+              {receipt.customer && (
+                <p className="g-muted text-sm">
+                  {t.pos.onAccount} · <span className="font-medium text-[var(--color-ivoire)]">{receipt.customer}</span>
+                </p>
+              )}
+              {receipt.tendered != null && (
+                <p className="text-base">
+                  <span className="g-muted">{fill(t.pos.received, { amount: mad(receipt.tendered) })} · {t.pos.change} </span>
+                  <span className="text-xl font-medium tabular-nums">{mad(receipt.tendered - receipt.total)}</span>
+                </p>
+              )}
+              {receipt.no && (
+                <a href={`/gestion/print/receipt/${receipt.no}?print=1`} target="_blank" rel="noopener" className="g-btn g-btn-ghost mt-2 w-full">
+                  {t.sale.printReceipt}
+                </a>
+              )}
+              <button type="button" className="g-btn mt-2 w-full" onClick={() => setReceipt(null)}>
+                {t.pos.nextCustomer}
+              </button>
+            </div>
+          ) : !lines.length ? (
+            <p className="g-muted py-10 text-center text-sm">{t.pos.tapToStart}</p>
+          ) : (
+            <ul className="divide-y divide-[var(--g-line)]">
+              {lines.map((l) => {
+                const p = byId.get(l.productId)!;
+                const editing = open === l.key;
+                const changed = num(l.unitPrice) !== listPrice(l, p) || num(l.discount) > 0;
+                const name = lineLabel(l, p);
+                // Product-wide: two variants of one product draw on the same shelf.
+                const used = lines.filter((x) => x.productId === l.productId).reduce((s, x) => s + stockUsed(x), 0);
+                return (
+                  <li key={l.key} className="py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <button
+                        type="button"
+                        className="min-w-0 py-1 text-start"
+                        aria-expanded={editing}
+                        onClick={() => setOpen(editing ? null : l.key)}
+                      >
+                        <span className="block truncate font-medium">{name}</span>
+                        <span className="g-muted block text-xs">
+                          <span dir="ltr">
+                            {mad(num(l.unitPrice))}
+                            {unitOf(l, p) !== "U" && ` /${unitOf(l, p)}`}
+                          </span>
+                          {num(l.discount) > 0 && ` −${num(l.discount)}%`} ·{" "}
+                          <span className="underline decoration-dotted">{editing ? t.pos.done : changed ? t.pos.edited : t.pos.editPrice}</span>
                         </span>
-                        {num(l.discount) > 0 && ` −${num(l.discount)}%`} · {editing ? t.pos.done : changed ? t.pos.edited : t.pos.editPrice}
-                      </span>
-                    </button>
-                    <span className="shrink-0 tabular-nums font-medium">{mad(lineTotal(l))}</span>
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="g-btn g-btn-ghost g-btn-sm w-9"
-                      aria-label={fill(t.pos.oneLess, { name })}
-                      onClick={() => (num(l.qty) > 1 ? update(l.key, { qty: String(num(l.qty) - 1) }) : remove(l.key))}
-                    >
-                      −
-                    </button>
-                    <input
-                      className="g-input w-16 px-1 py-1 text-center tabular-nums"
-                      inputMode="decimal"
-                      aria-label={fill(t.pos.qtyOf, { name })}
-                      value={l.qty}
-                      onChange={(e) => update(l.key, { qty: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className="g-btn g-btn-ghost g-btn-sm w-9"
-                      aria-label={fill(t.pos.oneMore, { name })}
-                      onClick={() => update(l.key, { qty: String(num(l.qty) + 1) })}
-                    >
-                      +
-                    </button>
-                    {(l.variant ? variantWeighable(p) : !!p.alt_unit) ? (
-                      <div className="flex" role="group" aria-label={t.common.soldBy}>
-                        {/* A variant: weighed (alt) or by the piece; otherwise stock unit or second unit. */}
-                        {(l.variant ? [true, false] : [false, true]).map((alt) => (
-                          <button
-                            key={String(alt)}
-                            type="button"
-                            className={`g-btn g-btn-sm px-2 ${l.alt === alt ? "" : "g-btn-ghost"}`}
-                            aria-pressed={l.alt === alt}
-                            onClick={() =>
-                              l.alt !== alt &&
-                              // Switching to weight clears the qty so it gets keyed in, not left at "2 kg".
-                              update(l.key, l.variant
-                                ? {
-                                    alt,
-                                    qty: alt ? "" : "1",
-                                    unitPrice: String(alt ? p.price : p.variants.find((v) => v.label === l.variant)?.price ?? p.price),
-                                  }
-                                : {
-                                    alt,
-                                    qty: alt === pieceIsAlt(p) ? "1" : "",
-                                    unitPrice: String(alt ? p.alt_price : p.price),
-                                  })
-                            }
-                          >
-                            {l.variant ? (alt ? p.unit : "pc") : alt ? p.alt_unit : p.unit}
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      unitOf(l, p) !== "U" && <span className="g-muted text-xs">{unitOf(l, p)}</span>
-                    )}
-                    <button type="button" className="g-link-danger ms-auto" onClick={() => remove(l.key)}>
-                      {t.common.remove}
-                    </button>
-                  </div>
-                  {editing && (
-                    <div className="mt-3 grid grid-cols-2 gap-2">
-                      <label className="block">
-                        <span className="g-label">{t.common.priceMad}</span>
-                        <input
-                          className="g-input"
-                          inputMode="decimal"
-                          value={l.unitPrice}
-                          onChange={(e) => update(l.key, { unitPrice: e.target.value })}
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="g-label">{t.common.discountPct}</span>
-                        <input
-                          className="g-input"
-                          inputMode="decimal"
-                          placeholder="0"
-                          value={l.discount}
-                          onChange={(e) => update(l.key, { discount: e.target.value })}
-                        />
-                      </label>
+                      </button>
+                      <span className="shrink-0 pt-1 tabular-nums font-medium">{mad(lineTotal(l))}</span>
                     </div>
-                  )}
-                  {used > p.in_stock && (
-                    <p className="mt-1 text-xs text-[var(--g-bad)]">
-                      {fill(t.common.onlyInStock, { qty: fmtQty(p.in_stock), unit: p.unit })}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    <div className="mt-2 flex items-center gap-2">
+                      <button
+                        type="button"
+                        className="g-btn g-btn-ghost g-till-step"
+                        aria-label={fill(t.pos.oneLess, { name })}
+                        onClick={() => (num(l.qty) > 1 ? update(l.key, { qty: String(num(l.qty) - 1) }) : remove(l.key))}
+                      >
+                        −
+                      </button>
+                      <input
+                        className="g-input w-16 px-1 text-center tabular-nums"
+                        inputMode="decimal"
+                        aria-label={fill(t.pos.qtyOf, { name })}
+                        value={l.qty}
+                        onChange={(e) => update(l.key, { qty: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="g-btn g-btn-ghost g-till-step"
+                        aria-label={fill(t.pos.oneMore, { name })}
+                        onClick={() => update(l.key, { qty: String(num(l.qty) + 1) })}
+                      >
+                        +
+                      </button>
+                      {(l.variant ? variantWeighable(p) : !!p.alt_unit) ? (
+                        <div className="flex" role="group" aria-label={t.common.soldBy}>
+                          {/* A variant: weighed (alt) or by the piece; otherwise stock unit or second unit. */}
+                          {(l.variant ? [true, false] : [false, true]).map((alt) => (
+                            <button
+                              key={String(alt)}
+                              type="button"
+                              className={`g-btn px-2.5 ${l.alt === alt ? "" : "g-btn-ghost"}`}
+                              aria-pressed={l.alt === alt}
+                              onClick={() =>
+                                l.alt !== alt &&
+                                // Switching to weight clears the qty so it gets keyed in, not left at "2 kg".
+                                update(l.key, l.variant
+                                  ? {
+                                      alt,
+                                      qty: alt ? "" : "1",
+                                      unitPrice: String(alt ? p.price : p.variants.find((v) => v.label === l.variant)?.price ?? p.price),
+                                    }
+                                  : {
+                                      alt,
+                                      qty: alt === pieceIsAlt(p) ? "1" : "",
+                                      unitPrice: String(alt ? p.alt_price : p.price),
+                                    })
+                              }
+                            >
+                              {l.variant ? (alt ? p.unit : "pc") : alt ? p.alt_unit : p.unit}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        unitOf(l, p) !== "U" && <span className="g-muted text-xs">{unitOf(l, p)}</span>
+                      )}
+                      <button
+                        type="button"
+                        className="g-btn g-btn-ghost g-till-step ms-auto text-[var(--g-bad)]"
+                        aria-label={`${t.common.remove} ${name}`}
+                        title={t.common.remove}
+                        onClick={() => remove(l.key)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    {editing && (
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="g-label">{t.common.priceMad}</span>
+                          <input
+                            className="g-input"
+                            inputMode="decimal"
+                            value={l.unitPrice}
+                            onChange={(e) => update(l.key, { unitPrice: e.target.value })}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="g-label">{t.common.discountPct}</span>
+                          <input
+                            className="g-input"
+                            inputMode="decimal"
+                            placeholder="0"
+                            value={l.discount}
+                            onChange={(e) => update(l.key, { discount: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    )}
+                    {used > p.in_stock && (
+                      <p className="mt-1 text-xs text-[var(--g-bad)]">
+                        {fill(t.common.onlyInStock, { qty: fmtQty(p.in_stock), unit: p.unit })}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
 
         {lines.length > 0 && (
-          <>
-            <div className="flex items-baseline justify-between border-t border-[var(--g-line)] pt-4">
-              <span className="g-muted text-sm">
-                {fill(t.pos.productCount, { n: lines.length })}
-              </span>
-              <span className="text-2xl tabular-nums">
+          <div className="g-till-foot">
+            <div className="flex items-baseline justify-between">
+              <span className="g-muted text-sm">{fill(t.pos.productCount, { n: lines.length })}</span>
+              <span className="text-3xl tabular-nums">
                 {mad(total)} <span className="text-sm">{t.cur}</span>
               </span>
             </div>
 
-            <div>
-              <span className="g-label">{t.common.payment}</span>
-              <div className="grid grid-cols-2 gap-2" role="group" aria-label={t.common.payment}>
-                {payments.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`g-btn g-btn-sm ${m === payment ? "" : "g-btn-ghost"}`}
-                    aria-pressed={m === payment}
-                    onClick={() => setPayment(m)}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label={t.common.payment}>
+              {(["cash", "account"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`g-btn g-till-big ${m === mode ? "" : "g-btn-ghost"}`}
+                  aria-pressed={m === mode}
+                  onClick={() => {
+                    setMode(m);
+                    if (m === "account" && !customer) setPicking(true);
+                  }}
+                >
+                  {m === "cash" ? t.pos.cash : t.pos.onAccount}
+                </button>
+              ))}
             </div>
 
-            {isCash && paid && (
-              <div className="grid grid-cols-2 items-end gap-2">
-                <label className="block">
-                  <span className="g-label">{t.pos.cashReceived}</span>
+            {isCash ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
                   <input
-                    className="g-input"
+                    className="g-input min-w-0 flex-1 text-lg tabular-nums"
                     inputMode="decimal"
-                    placeholder={mad(total)}
+                    aria-label={t.pos.cashReceived}
+                    placeholder={t.pos.cashReceived}
                     value={tendered}
                     onChange={(e) => setTendered(e.target.value)}
                   />
-                </label>
-                <p className="pb-2 text-end text-sm">
-                  {given > 0 && (
-                    <>
-                      <span className="g-muted">{change < 0 ? t.pos.short : t.pos.change} </span>
-                      <span className={`font-medium tabular-nums ${change < 0 ? "text-[var(--g-bad)]" : ""}`}>
-                        {mad(Math.abs(change))}
-                      </span>
-                    </>
-                  )}
-                </p>
+                  <p className="min-w-[7rem] text-end text-sm" aria-live="polite">
+                    {given > 0 && (
+                      <>
+                        <span className="g-muted block text-xs">{change < 0 ? t.pos.short : t.pos.change}</span>
+                        <span className={`text-xl font-medium tabular-nums ${change < 0 ? "text-[var(--g-bad)]" : ""}`}>
+                          {mad(Math.abs(change))}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" className="g-btn g-btn-ghost flex-1" onClick={() => setTendered(String(Math.round(total * 100) / 100))}>
+                    {t.pos.exact}
+                  </button>
+                  {notes.map((n) => (
+                    <button key={n} type="button" className="g-btn g-btn-ghost flex-1 tabular-nums" onClick={() => setTendered(String(n))}>
+                      {n}
+                    </button>
+                  ))}
+                </div>
               </div>
+            ) : (
+              <button type="button" className="g-till-customer" onClick={() => setPicking(true)}>
+                {customer ? (
+                  <>
+                    <span className="min-w-0 text-start">
+                      <span className="block truncate font-medium">{customer}</span>
+                      <span className="g-muted block text-xs">
+                        {picked?.phone}
+                        {picked?.phone && picked.unpaid > 0 && " · "}
+                        {picked && picked.unpaid > 0 && fill(t.pos.owes, { amount: `${mad(picked.unpaid)} ${t.cur}` })}
+                      </span>
+                    </span>
+                    <span className="g-btn g-btn-ghost g-btn-sm shrink-0">{t.pos.changeCustomer}</span>
+                  </>
+                ) : (
+                  <span className="w-full text-center font-medium text-[var(--g-bad)]">{t.pos.pickCustomer}</span>
+                )}
+              </button>
             )}
 
-            <label className="block">
-              <span className="g-label">{t.common.customerOptional}</span>
-              <input
-                className="g-input"
-                list="pos-customers"
-                placeholder={t.common.walkIn}
-                autoComplete="off"
-                value={customer}
-                onChange={(e) => setCustomer(e.target.value)}
-              />
-              <datalist id="pos-customers">
-                {customers.map((c) => (
-                  <option key={c} value={c} />
-                ))}
-              </datalist>
-            </label>
-
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={paid}
-                onChange={(e) => setPaid(e.target.checked)}
-                className="size-4 accent-[var(--color-accent)]"
-              />
-              {t.common.paidNow}
-            </label>
-
-            <button type="button" className="g-btn w-full py-3 text-base" disabled={pending} onClick={charge}>
+            <button type="button" className="g-btn g-till-charge" disabled={pending} onClick={charge}>
               {pending ? t.common.saving : fill(t.pos.charge, { amount: mad(total) })}
             </button>
             {state?.error && (
@@ -535,9 +567,179 @@ export function Till({
                 {state.error}
               </p>
             )}
-          </>
+          </div>
         )}
       </section>
+
+      {picking && (
+        <CustomerPicker
+          customers={allCustomers}
+          current={customer}
+          onPick={(c) => {
+            if (!allCustomers.some((x) => x.name === c.name)) setAdded((a) => [...a, c]);
+            setCustomer(c.name);
+            setMode("account");
+            setPicking(false);
+          }}
+          onClose={() => {
+            setPicking(false);
+            // Backing out without a customer: the sale can only be cash then.
+            if (!customer) setMode("cash");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/**
+ * Full-screen-ish sheet to pick the customer a sale goes on the account of:
+ * a search over name and phone, big rows to tap, and a short form to create
+ * one on the spot (name, phone) without leaving the till.
+ */
+function CustomerPicker({
+  customers,
+  current,
+  onPick,
+  onClose,
+}: {
+  customers: Customer[];
+  current: string;
+  onPick: (c: Customer) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [q, setQ] = useState("");
+  const [creating, setCreating] = useState(customers.length === 0);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [state, run, pending] = useActionState(quickCustomer, undefined);
+  const sent = useRef<Customer | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (state?.ok && state.ref && sent.current) {
+      const existing = customers.find((c) => c.name === state.ref);
+      onPick(existing ?? { ...sent.current, name: state.ref });
+      sent.current = null;
+    }
+    // onPick/customers change every render; only a new answer matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  const f = fold(q.trim());
+  const digits = q.replace(/\D/g, "");
+  const shown = customers
+    .filter((c) => !f || fold(c.name).includes(f) || (digits.length > 1 && (c.phone ?? "").replace(/\D/g, "").includes(digits)))
+    .slice(0, 60);
+
+  function create() {
+    if (!name.trim() || pending) return;
+    sent.current = { name: name.trim(), phone: phone.trim() || null, unpaid: 0 };
+    const fd = new FormData();
+    fd.set("name", name);
+    fd.set("phone", phone);
+    startTransition(() => run(fd));
+  }
+
+  return (
+    <div className="g-sheet-wrap" onMouseDown={onClose}>
+      <div
+        className="g-sheet"
+        role="dialog"
+        aria-modal
+        aria-label={creating ? t.pos.newCustomer : t.pos.pickCustomer}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg">{creating ? t.pos.newCustomer : t.pos.pickCustomer}</h2>
+          <button type="button" className="g-btn g-btn-ghost g-till-step" onClick={onClose} aria-label={t.nav.close}>
+            ×
+          </button>
+        </div>
+
+        {creating ? (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              create();
+            }}
+          >
+            <label className="block">
+              <span className="g-label">{t.common.name}</span>
+              <input className="g-input text-lg" autoFocus required autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="g-label">{t.common.phone}</span>
+              <input className="g-input text-lg" type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </label>
+            {state?.error && (
+              <p key={state.at} role="alert" className="text-sm text-[var(--g-bad)]">
+                {state.error}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" className="g-btn g-btn-ghost g-till-big" onClick={() => (customers.length ? setCreating(false) : onClose())}>
+                {t.pos.cancel}
+              </button>
+              <button type="submit" className="g-btn g-till-big" disabled={pending || !name.trim()}>
+                {pending ? t.common.saving : t.pos.createCustomer}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <input
+                className="g-input min-w-0 flex-1"
+                type="search"
+                placeholder={t.pos.findCustomer}
+                autoComplete="off"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              <button
+                type="button"
+                className="g-btn shrink-0"
+                onClick={() => {
+                  // What was typed is most likely the new customer's name (or phone).
+                  if (/\d{4,}/.test(q)) setPhone(q.trim());
+                  else setName(q.trim());
+                  setCreating(true);
+                }}
+              >
+                + {t.pos.newCustomer}
+              </button>
+            </div>
+            <ul className="g-sheet-list">
+              {shown.map((c) => (
+                <li key={c.name}>
+                  <button type="button" className="g-sheet-row" data-current={c.name === current || undefined} onClick={() => onPick(c)}>
+                    <span className="min-w-0 flex-1 text-start">
+                      <span className="block truncate font-medium">{c.name}</span>
+                      {c.phone && <span className="g-muted block text-xs" dir="ltr">{c.phone}</span>}
+                    </span>
+                    {c.unpaid > 0 && (
+                      <span className="shrink-0 text-xs tabular-nums text-[var(--g-bad)]">
+                        {fill(t.pos.owes, { amount: `${mad(c.unpaid)} ${t.cur}` })}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+              {!shown.length && <li className="g-muted py-6 text-center text-sm">{t.pos.noCustomer}</li>}
+            </ul>
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/gestion/auth";
 import { today } from "@/lib/gestion/format";
 import { getCustomers, getLists, getProducts } from "@/lib/gestion/queries";
 import { getT } from "@/lib/gestion/lang";
-import { Empty, PageHeader } from "../../_components/ui";
+import { Empty } from "../../_components/ui";
 import { Till } from "./till";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,25 +16,24 @@ export default async function PosPage() {
   const [products, customers, lists] = await Promise.all([getProducts({ activeOnly: true }), getCustomers(), getLists()]);
   // Counter sales are "Shop" when that channel exists; otherwise the first one.
   const channel = lists.channel.find((c) => /shop|boutique|store|magasin|متجر|محل/i.test(c)) ?? lists.channel[0] ?? "";
+  // The till only takes cash or puts the sale on the customer's account. The cash
+  // register report counts sales whose payment is "Cash", so use that entry's name.
+  const cash = lists.payment.find((m) => /^cash$|esp[eè]ces?|نقد/i.test(m)) ?? "Cash";
 
-  return (
-    <>
-      <PageHeader title={t.nav.till} sub={t.pos.sub} />
-      {products.length ? (
-        <Till
-          // Only what the till needs: no costs are sent to the browser.
-          products={products.map(({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants }) => ({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants }))}
-          customers={customers.map((c) => c.name)}
-          channel={channel}
-          payments={lists.payment}
-          today={today()}
-          canBackdate={user.role === "admin"}
-        />
-      ) : (
-        <Empty>
-          {t.common.noProducts} {user.role === "admin" ? t.common.addProductsFirst : t.common.askAdmin}
-        </Empty>
-      )}
-    </>
+  // No page header: on the tablet every pixel goes to the products and the basket.
+  return products.length ? (
+    <Till
+      // Only what the till needs: no costs are sent to the browser.
+      products={products.map(({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants }) => ({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants }))}
+      customers={customers.map((c) => ({ name: c.name, phone: c.phone, unpaid: Number(c.unpaid) || 0 }))}
+      channel={channel}
+      cashPayment={cash}
+      today={today()}
+      canBackdate={user.role === "admin"}
+    />
+  ) : (
+    <Empty>
+      {t.common.noProducts} {user.role === "admin" ? t.common.addProductsFirst : t.common.askAdmin}
+    </Empty>
   );
 }
