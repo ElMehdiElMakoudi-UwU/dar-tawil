@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/gestion/auth";
-import { mad, monthLabel, monthName, monthOf, parseMonth, pct, qty, shiftMonth, today, weekdayName } from "@/lib/gestion/format";
+import { mad, monthLabel, monthName, monthRange, monthOf, parseMonth, pct, qty, shiftMonth, today, weekdayName } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getDashboard, getSalesTiming } from "@/lib/gestion/queries";
+import { getDashboard, getSalesTiming, getStaffSales } from "@/lib/gestion/queries";
 import { Empty, PageHeader, Section, Stat } from "../../../_components/ui";
 import { Breakdown } from "../breakdown";
 
@@ -21,7 +21,8 @@ export default async function SalesReportPage({ searchParams }: PageProps<"/gest
   const thisYear = Number(today().slice(0, 4));
   const year = Number.isInteger(raw) && raw > 2000 && raw < 2100 ? raw : thisYear;
   const m = month ? Number(month.slice(5)) : undefined;
-  const [d, timing, lang, t] = await Promise.all([getDashboard(year, m), getSalesTiming(year, m), getLang(), getT()]);
+  const range = month ? monthRange(month) : { from: `${year}-01-01`, to: `${year}-12-31` };
+  const [d, timing, staff, lang, t] = await Promise.all([getDashboard(year, m), getSalesTiming(year, m), getStaffSales(range.from, range.to), getLang(), getT()]);
 
   const rows = m ? [d.months[m - 1]] : d.months;
   const sum = (k: "revenue" | "cogs" | "expenses" | "payroll" | "items" | "losses") => rows.reduce((s, r) => s + r[k], 0);
@@ -160,6 +161,39 @@ export default async function SalesReportPage({ searchParams }: PageProps<"/gest
         </div>
         <p className="g-muted mt-3 text-xs">{t.dash.hourHint}</p>
       </div>
+
+      <Section title={fill(t.dash.byStaff, { period: month ? monthLabel(month, lang) : year })}>
+        {staff.length ? (
+          <div className="g-table-wrap">
+            <table className="g-table">
+              <thead>
+                <tr>
+                  <th>{t.dash.seller}</th>
+                  <th className="num">{t.weekly.sales}</th>
+                  <th className="num">{t.common.revenue}</th>
+                  <th className="num">{t.weekly.avgTicket}</th>
+                  <th className="num">{t.dash.returnsMade}</th>
+                  <th className="num">{t.dash.onCredit}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {staff.map((u) => (
+                  <tr key={u.id ?? 0}>
+                    <td>{u.name ?? <span className="g-muted">{t.dash.unknownSeller}</span>}</td>
+                    <td className="num">{u.tickets}</td>
+                    <td className="num">{mad(u.revenue)}</td>
+                    <td className="num">{u.tickets ? mad(u.revenue / u.tickets) : "—"}</td>
+                    <td className={`num ${u.returns > 0 ? "g-neg" : ""}`}>{mad(u.returns)}</td>
+                    <td className="num">{u.on_credit}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty>{t.common.nothingYet}</Empty>
+        )}
+      </Section>
 
       <Section title={t.dash.bestSellers}>
         {d.topProducts.length ? (

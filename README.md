@@ -150,6 +150,27 @@ npm run restore -- dar-tawil-backup-….json --replace  # overwrites it
 This doesn't replace Coolify's scheduled database backups; it's the copy you
 keep off the server.
 
+**Weekly summary by email** (admin): every Monday morning each active admin
+gets last week's figures (revenue, sales, margin, expenses, what customers
+owe, best products, the monthly target) and the "À traiter" list, in their
+own language. *Settings → Objectif & résumé hebdomadaire* sets the monthly
+target and has a button to send yourself the summary now. Setup:
+
+1. Runtime variables on the app (not build variables):
+
+   | Name | Value |
+   | --- | --- |
+   | `SMTP_URL` | `smtps://login:password@smtp.example.com:465` — any SMTP server (Gmail with an app password, Brevo, OVH…). Characters like `@` in the login are written `%40`. |
+   | `MAIL_FROM` | optional, e.g. `Dar Tawil <gestion@dartawil.ma>`; defaults to the SMTP login |
+   | `CRON_SECRET` | a long random string, 16 characters at least (`openssl rand -hex 24`) |
+
+2. In Coolify, the app's **Scheduled Tasks → + Add**: frequency `0 7 * * 1`
+   (Monday 07:00 UTC, 08:00 in Morocco), command:
+
+   ```bash
+   wget -qO- --post-data= --header="Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/gestion/weekly-report
+   ```
+
 ## Deploying to Coolify
 
 The repo ships a `Dockerfile` (multi-stage, Next.js standalone output, non-root

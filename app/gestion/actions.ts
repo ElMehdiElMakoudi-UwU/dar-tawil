@@ -10,7 +10,9 @@ import { sql } from "@/lib/gestion/db";
 import { checked, date, handle, id, InputError, number, oneOf, text, type FormState } from "@/lib/gestion/form";
 import { fill, isLang, langs, type Dict } from "@/lib/gestion/i18n";
 import { today } from "@/lib/gestion/format";
-import { getT, LANG_COOKIE } from "@/lib/gestion/lang";
+import { getLang, getT, LANG_COOKIE } from "@/lib/gestion/lang";
+import { mailConfigured, sendMail } from "@/lib/gestion/mail";
+import { weeklyEmail } from "@/lib/gestion/weekly";
 import { adjustReasons } from "@/lib/gestion/adjust";
 import { audit, changes } from "@/lib/gestion/audit";
 import { chargeKinds, chargePeriods } from "@/lib/gestion/charges";
@@ -1297,6 +1299,37 @@ export async function saveCount(_: FormState, fd: FormData): Promise<FormState> 
       `;
     });
     refresh();
+  });
+}
+
+/* ── monthly target & weekly email ────────────────────────────────── */
+
+/** The monthly revenue target shown on Today and in the weekly email; empty clears it. */
+export async function saveTarget(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    const target = number(fd, "monthly_target", { min: 0, label: t.field.amount });
+    if (target) {
+      await sql`insert into settings (key, value) values ('monthly_target', ${String(target)}) on conflict (key) do update set value = excluded.value`;
+    } else {
+      await sql`delete from settings where key = 'monthly_target'`;
+    }
+    refresh();
+  });
+}
+
+/** Sends this week's summary to the admin asking, to check the mail settings and see what it looks like. */
+export async function sendWeeklyNow(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireAdmin();
+  return handle(async (t) => {
+    if (!mailConfigured()) throw new InputError("mailOff");
+    const mail = await weeklyEmail(await getLang());
+    try {
+      await sendMail(user.email, mail.subject, mail.html, mail.text);
+    } catch (e) {
+      throw new InputError("mailFailed", { reason: e instanceof Error ? e.message : String(e) });
+    }
+    return fill(t.ok.weeklySent, { email: user.email });
   });
 }
 
