@@ -7,7 +7,7 @@ import { getPackagingMonth, getPackagingReceipts, getPackagingSuppliers, getSale
 import { addPackagingReceipt, deletePackagingReceipt } from "../../../actions";
 import { ActionButton, ActionForm, Submit } from "../../../_components/forms";
 import { Empty, Field, MonthNav, PageHeader, Section } from "../../../_components/ui";
-import { PackagingTable } from "./packaging-table";
+import { PackagingTable, ReceiptDay } from "./packaging-table";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).nav.packaging };
@@ -131,26 +131,28 @@ export default async function PackagingPage({ searchParams }: PageProps<"/gestio
                       <th />
                     </tr>
                   </thead>
-                  <tbody>
-                    {receipts.map((r) => (
-                      <tr key={r.id}>
-                        <td className="whitespace-nowrap">{dayLabel(r.date, lang)}</td>
-                        <td>{r.name}</td>
-                        <td className="num tabular-nums">
-                          {qty(r.qty)} {r.unit}
-                        </td>
-                        <td className="num tabular-nums">{mad(r.unit_cost)}</td>
-                        <td className="num tabular-nums">{mad(r.qty * r.unit_cost)}</td>
-                        <td>{r.supplier ?? "—"}</td>
-                        <td className="g-muted">{r.notes}</td>
-                        <td className="text-end">
-                          <ActionButton action={deletePackagingReceipt} fields={{ id: r.id }} confirm={t.packaging.confirmDeleteReceipt} className="g-link-danger">
-                            {t.common.delete}
-                          </ActionButton>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
+                  {[...Map.groupBy(receipts, (r) => r.date)].map(([date, day]) => (
+                    <ReceiptDay key={date} label={dayLabel(date, lang)} lines={day.length} total={day.reduce((s, r) => s + r.qty * r.unit_cost, 0)}>
+                      {day.map((r) => (
+                        <tr key={r.id}>
+                          <td />
+                          <td>{r.name}</td>
+                          <td className="num tabular-nums">
+                            {qty(r.qty)} {r.unit}
+                          </td>
+                          <td className="num tabular-nums">{mad(r.unit_cost)}</td>
+                          <td className="num tabular-nums">{mad(r.qty * r.unit_cost)}</td>
+                          <td>{r.supplier ?? "—"}</td>
+                          <td className="g-muted">{r.notes}</td>
+                          <td className="text-end">
+                            <ActionButton action={deletePackagingReceipt} fields={{ id: r.id }} confirm={t.packaging.confirmDeleteReceipt} className="g-link-danger">
+                              {t.common.delete}
+                            </ActionButton>
+                          </td>
+                        </tr>
+                      ))}
+                    </ReceiptDay>
+                  ))}
                   <tfoot>
                     <tr>
                       <td colSpan={4}>{t.common.total}</td>

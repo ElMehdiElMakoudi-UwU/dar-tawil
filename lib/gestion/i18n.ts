@@ -1426,6 +1426,7 @@ const fr = {
     supplier: "Fournisseur",
     emptyReceipts: "Aucune livraison d’emballage ce mois-ci.",
     confirmDeleteReceipt: "Supprimer cette livraison ?",
+    receiptLines: "{n} article(s)",
   },
 };
 
@@ -2836,6 +2837,7 @@ const ar: Dict = {
     supplier: "المورّد",
     emptyReceipts: "لا توريدات تغليف هذا الشهر.",
     confirmDeleteReceipt: "حذف هذا التوريد؟",
+    receiptLines: "{n} مادة",
   },
 };
 

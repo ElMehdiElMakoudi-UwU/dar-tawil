@@ -1,12 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState, type ReactNode } from "react";
 import { fill } from "@/lib/gestion/i18n";
 import { mad, pct, qty } from "@/lib/gestion/format";
 import { openingCost, packagingFigures, type PackagingMonthRow } from "@/lib/gestion/packaging";
 import { savePackagingCounts } from "../../../actions";
 import { Message, Submit, useSubmit } from "../../../_components/forms";
 import { useT } from "../../../_components/i18n";
+import { Icon } from "../../../_components/icons";
 
 type Counts = Record<number, { opening: string; closing: string }>;
 
@@ -194,5 +195,29 @@ function Kpi({ label, value, note, strong }: { label: string; value: string; not
       </p>
       {note && <p className="g-muted mt-0.5 text-xs">{note}</p>}
     </div>
+  );
+}
+
+/** One day's deliveries: a summary row that unfolds into its detail rows. */
+export function ReceiptDay({ label, lines, total, children }: { label: string; lines: number; total: number; children: ReactNode }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <tbody>
+      <tr className="cursor-pointer" onClick={() => setOpen(!open)}>
+        <td className="whitespace-nowrap font-medium">
+          <button type="button" className="inline-flex items-center gap-1.5" aria-expanded={open}>
+            <Icon name="chevron" className={`size-4 opacity-60 transition-transform ${open ? "rotate-180" : ""}`} />
+            {label}
+          </button>
+        </td>
+        <td className="g-muted" colSpan={3}>
+          {fill(t.packaging.receiptLines, { n: lines })}
+        </td>
+        <td className="num tabular-nums font-medium">{mad(total)}</td>
+        <td colSpan={3} />
+      </tr>
+      {open && children}
+    </tbody>
   );
 }
