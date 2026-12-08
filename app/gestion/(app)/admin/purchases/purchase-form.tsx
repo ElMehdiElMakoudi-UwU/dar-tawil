@@ -11,16 +11,15 @@ type Saved = {
   id: number; date: string; supplier: string | null; ref: string | null; paid: boolean; notes: string | null;
   lines: { productId: number; qty: number; unitCost: number }[];
 };
-type Line = { key: number; productId: number | ""; qty: string; unitCost: string };
+type Line = { qty: string; unitCost: string };
 
-let nextKey = 1;
-const blankLine = (): Line => ({ key: nextKey++, productId: "", qty: "", unitCost: "" });
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
 const lineTotal = (l: Line) => num(l.qty) * num(l.unitCost);
 
 /**
- * One supplier delivery: the header once, then a line per product, sent as
- * one `lines` JSON field. Picking a product fills its current cost (editable).
+ * One supplier delivery: the header once, then one row per product where
+ * the quantity is typed; the cost starts at the product's current cost
+ * (editable). Rows with a quantity are sent as one `lines` JSON field.
  */
 export function PurchaseForm({
   products,
@@ -39,28 +38,27 @@ export function PurchaseForm({
   const t = useT();
   const [state, run, pending] = useActionState(savePurchase, undefined);
   const onSubmit = useSubmit(run);
-  const [lines, setLines] = useState<Line[]>(() =>
-    purchase
-      ? purchase.lines.map((l) => ({ key: nextKey++, productId: l.productId, qty: String(l.qty), unitCost: String(l.unitCost) }))
-      : initial?.length
-        ? initial.map((l) => ({ key: nextKey++, productId: l.productId, qty: String(l.qty), unitCost: String(products.find((p) => p.id === l.productId)?.unit_cost ?? "") }))
-        : [blankLine()],
-  );
+  const blank = (): Record<number, Line> => Object.fromEntries(products.map((p) => [p.id, { qty: "", unitCost: String(p.unit_cost) }]));
+  const [lines, setLines] = useState<Record<number, Line>>(() => {
+    const ls = blank();
+    for (const l of purchase?.lines ?? []) ls[l.productId] = { qty: String(l.qty), unitCost: String(l.unitCost) };
+    for (const l of purchase ? [] : (initial ?? [])) if (ls[l.productId]) ls[l.productId].qty = String(l.qty);
+    return ls;
+  });
   const [formKey, setFormKey] = useState(0);
 
   useEffect(() => {
     if (state?.ok && !purchase) {
-      setLines([blankLine()]);
+      setLines(blank());
       setFormKey((k) => k + 1);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, purchase]);
 
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const payload = JSON.stringify(
-    lines.filter((l) => l.productId).map((l) => ({ productId: l.productId, qty: num(l.qty), unitCost: num(l.unitCost) })),
-  );
-  const total = lines.reduce((s, l) => s + (l.productId ? lineTotal(l) : 0), 0);
+  const update = (id: number, patch: Partial<Line>) => setLines((ls) => ({ ...ls, [id]: { ...ls[id], ...patch } }));
+  const filled = products.filter((p) => num(lines[p.id].qty) !== 0);
+  const payload = JSON.stringify(filled.map((p) => ({ productId: p.id, qty: num(lines[p.id].qty), unitCost: num(lines[p.id].unitCost) })));
+  const total = filled.reduce((s, p) => s + lineTotal(lines[p.id]), 0);
 
   return (
     <form onSubmit={onSubmit} key={formKey} className="space-y-4">
@@ -91,57 +89,49 @@ export function PurchaseForm({
         </label>
       </div>
 
-      {lines.map((l, i) => {
-        const p = l.productId ? byId.get(l.productId) : undefined;
-        return (
-          <div key={l.key} className="g-card grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,3fr)_repeat(2,minmax(0,1fr))_auto] sm:items-end">
-            <label className="col-span-2 block sm:col-span-1">
-              <span className="g-label">
-                {t.common.product} {lines.length > 1 ? i + 1 : ""}
-              </span>
-              <select
-                className="g-input"
-                value={l.productId}
-                required={i === 0}
-                onChange={(e) => {
-                  const id = Number(e.target.value) || "";
-                  const prod = id ? byId.get(id) : undefined;
-                  update(l.key, { productId: id, unitCost: prod ? String(prod.unit_cost) : "" });
-                }}
-              >
-                <option value="">{t.common.choose}</option>
-                {products.map((prod) => (
-                  <option key={prod.id} value={prod.id}>
-                    {prod.name} ({prod.sku})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="g-label">
-                {t.common.quantity}
-                {p && p.unit !== "U" ? ` (${p.unit})` : ""}
-              </span>
-              <input className="g-input" inputMode="decimal" value={l.qty} onChange={(e) => update(l.key, { qty: e.target.value })} />
-            </label>
-            <label className="block">
-              <span className="g-label">{t.common.unitCostMad}</span>
-              <input className="g-input" inputMode="decimal" value={l.unitCost} onChange={(e) => update(l.key, { unitCost: e.target.value })} />
-            </label>
-            <div className="flex items-center justify-between gap-3 sm:block sm:text-end">
-              <p className="tabular-nums font-medium sm:mb-2">{p ? mad(lineTotal(l)) : "—"}</p>
-              {lines.length > 1 && (
-                <button type="button" className="g-link-danger" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                  {t.common.remove}
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
-      <button type="button" className="g-btn g-btn-ghost" onClick={() => setLines((ls) => [...ls, blankLine()])}>
-        {t.purchases.addAnother}
-      </button>
+      <div className="g-table-wrap">
+        <table className="g-table">
+          <thead>
+            <tr>
+              <th>{t.common.product}</th>
+              <th className="num">{t.common.quantity}</th>
+              <th className="num">{t.common.unitCostMad}</th>
+              <th className="num">{t.common.total}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((p) => {
+              const l = lines[p.id];
+              return (
+                <tr key={p.id}>
+                  <td>
+                    {p.name} <span className="g-muted text-xs">{p.sku}{p.unit !== "U" ? ` · ${p.unit}` : ""}</span>
+                  </td>
+                  <td className="num">
+                    <input
+                      className="g-input w-24 text-end tabular-nums"
+                      inputMode="decimal"
+                      value={l.qty}
+                      onChange={(e) => update(p.id, { qty: e.target.value })}
+                      aria-label={`${t.common.quantity} — ${p.name}`}
+                    />
+                  </td>
+                  <td className="num">
+                    <input
+                      className="g-input w-24 text-end tabular-nums"
+                      inputMode="decimal"
+                      value={l.unitCost}
+                      onChange={(e) => update(p.id, { unitCost: e.target.value })}
+                      aria-label={`${t.common.unitCostMad} — ${p.name}`}
+                    />
+                  </td>
+                  <td className="num tabular-nums">{num(l.qty) ? mad(lineTotal(l)) : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
 
       <div className="g-panel flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

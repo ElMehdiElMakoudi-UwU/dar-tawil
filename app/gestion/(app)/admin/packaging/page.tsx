@@ -6,7 +6,7 @@ import { getLang, getT } from "@/lib/gestion/lang";
 import { getPackagingMonth, getPackagingReceipts, getPackagingSuppliers, getSalesRevenue } from "@/lib/gestion/queries";
 import { addPackagingReceipt, deletePackagingReceipt } from "../../../actions";
 import { ActionButton, ActionForm, Submit } from "../../../_components/forms";
-import { Empty, Field, MonthNav, PageHeader, Section, Select } from "../../../_components/ui";
+import { Empty, Field, MonthNav, PageHeader, Section } from "../../../_components/ui";
 import { PackagingTable } from "./packaging-table";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -65,18 +65,6 @@ export default async function PackagingPage({ searchParams }: PageProps<"/gestio
                   <Field label={t.common.date}>
                     <input className="g-input" type="date" name="date" defaultValue={defaultDate} min={from} max={to} required />
                   </Field>
-                  <Field label={t.packaging.item}>
-                    <Select name="item_id" options={items.map((i) => ({ value: i.id, label: `${i.name} (${i.unit})` }))} required blank={t.common.choose} />
-                  </Field>
-                  <Field label={t.common.quantity}>
-                    <input className="g-input" name="qty" inputMode="decimal" required />
-                  </Field>
-                  <Field label={t.common.unitCostMad}>
-                    <input className="g-input" name="unit_cost" inputMode="decimal" />
-                  </Field>
-                  <Field label={t.packaging.totalOr}>
-                    <input className="g-input" name="total" inputMode="decimal" />
-                  </Field>
                   <Field label={t.packaging.supplier}>
                     <input className="g-input" name="supplier" list="packaging-suppliers" />
                     <datalist id="packaging-suppliers">
@@ -88,6 +76,39 @@ export default async function PackagingPage({ searchParams }: PageProps<"/gestio
                   <Field label={t.common.notes} className="sm:col-span-2">
                     <input className="g-input" name="notes" />
                   </Field>
+                </div>
+                <div className="g-table-wrap mt-4">
+                  <table className="g-table">
+                    <thead>
+                      <tr>
+                        <th>{t.packaging.item}</th>
+                        <th className="num">{t.common.quantity}</th>
+                        <th className="num">{t.common.unitCostMad}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((i) => (
+                        <tr key={i.id}>
+                          <td>
+                            {i.name} <span className="g-muted text-xs">{i.unit}</span>
+                          </td>
+                          <td className="num">
+                            <input className="g-input w-24 text-end tabular-nums" name={`qty_${i.id}`} inputMode="decimal" aria-label={`${t.common.quantity} — ${i.name}`} />
+                          </td>
+                          <td className="num">
+                            {/* Starts at the last price paid (the item's cost follows each delivery); editable. */}
+                            <input
+                              className="g-input w-24 text-end tabular-nums"
+                              name={`cost_${i.id}`}
+                              inputMode="decimal"
+                              defaultValue={i.unit_cost}
+                              aria-label={`${t.common.unitCostMad} — ${i.name}`}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
                 <div className="mt-4">
                   <Submit>{t.packaging.addReceipt}</Submit>

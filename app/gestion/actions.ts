@@ -1119,30 +1119,28 @@ export async function deletePackagingItem(_: FormState, fd: FormData): Promise<F
   });
 }
 
+/** One packaging delivery: a `qty_<item id>` and `cost_<item id>` per item; items left empty are skipped. */
 export async function addPackagingReceipt(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requireAdmin();
   return handle(async (t) => {
-    const itemId = id(fd, "item_id");
-    const qty = number(fd, "qty", { required: true, min: 0, label: t.field.quantity })!;
-    if (qty <= 0) throw new InputError("qtyPositive");
-    // Either the unit cost or the delivery's total; the unit cost wins when both are typed.
-    let unitCost = number(fd, "unit_cost", { min: 0, label: t.field.unitCost });
-    const total = number(fd, "total", { min: 0, label: t.field.total });
-    if (unitCost == null && total != null) unitCost = total / qty;
-    if (unitCost == null) throw new InputError("required", { label: t.field.unitCost });
-    const values = {
-      date: date(fd, "date", t.field.date),
-      item_id: itemId,
-      qty,
-      unit_cost: unitCost,
-      supplier: text(fd, "supplier"),
-      notes: text(fd, "notes"),
-      created_by: user.id,
-    };
+    const lines = [...fd.keys()]
+      .filter((k) => k.startsWith("qty_") && String(fd.get(k)).trim())
+      .map((k) => {
+        const itemId = Number(k.slice(4));
+        const qty = number(fd, k, { required: true, min: 0, label: t.field.quantity })!;
+        if (!Number.isInteger(itemId) || qty <= 0) throw new InputError("qtyPositive");
+        const unitCost = number(fd, `cost_${itemId}`, { required: true, min: 0, label: t.field.unitCost })!;
+        return { itemId, qty, unitCost };
+      });
+    if (!lines.length) throw new InputError("required", { label: t.field.quantity });
+    const head = { date: date(fd, "date", t.field.date), supplier: text(fd, "supplier"), notes: text(fd, "notes"), created_by: user.id };
     await sql.begin(async (tx) => {
-      const rows = await tx`update packaging_items set unit_cost = ${unitCost} where id = ${itemId} returning id`;
-      if (!rows.length) throw new InputError("missing");
-      await tx`insert into packaging_receipts ${tx(values)}`;
+      for (const l of lines) {
+        // The item's cost follows its last delivery: the next one starts from it.
+        const rows = await tx`update packaging_items set unit_cost = ${l.unitCost} where id = ${l.itemId} returning id`;
+        if (!rows.length) throw new InputError("missing");
+        await tx`insert into packaging_receipts ${tx({ ...head, item_id: l.itemId, qty: l.qty, unit_cost: l.unitCost })}`;
+      }
     });
     refresh();
     return t.ok.added;
