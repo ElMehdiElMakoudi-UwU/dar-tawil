@@ -4,7 +4,7 @@ import { dayLabel, mad, parseMonth, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
 import { getCash } from "@/lib/gestion/queries";
-import { createMovement, deleteMovement, saveCount } from "../../../actions";
+import { createMovement, deleteMovement } from "../../../actions";
 import { ActionButton, ActionForm, Submit } from "../../../_components/forms";
 import { Empty, Field, MonthNav, PageHeader, Section, Select, Stat } from "../../../_components/ui";
 
@@ -39,27 +39,9 @@ export default async function CashPage({ searchParams }: PageProps<"/gestion/adm
         <Stat label={t.cash.bankNet} value={mad(net("bank"))} />
       </div>
 
-      <Section title={t.cash.closeTill}>
-        <ActionForm action={saveCount} className="g-card">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label={t.common.date}>
-              <input className="g-input" type="date" name="date" defaultValue={today()} required />
-            </Field>
-            <Field label={t.cash.countedLabel}>
-              <input className="g-input" name="counted" inputMode="decimal" required />
-            </Field>
-            <Field label={t.common.notes}>
-              <input className="g-input" name="notes" />
-            </Field>
-          </div>
-          <p className="g-muted mt-3 text-xs">{t.cash.countHint}</p>
-          <div className="mt-4">
-            <Submit>{t.cash.saveCount}</Submit>
-          </div>
-        </ActionForm>
-
+      <Section title={t.cash.counts}>
         {days.length > 0 && (
-          <div className="g-table-wrap mt-4">
+          <div className="g-table-wrap">
             <table className="g-table">
               <thead>
                 <tr>

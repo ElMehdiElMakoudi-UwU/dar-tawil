@@ -1272,6 +1272,7 @@ html[lang="ar"] .g-shell :is(.g-label, .g-table th, h1, h2, .g-side-heading, .g-
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   min-height: 3.25rem;
   padding: 0.5rem 1rem;
 }

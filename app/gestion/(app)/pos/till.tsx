@@ -3,7 +3,8 @@
 import { startTransition, useActionState, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { longDayLabel, mad, qty as fmtQty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
-import { createSale, quickCustomer } from "../../actions";
+import { createSale, quickCustomer, saveCount } from "../../actions";
+import { Message } from "../../_components/forms";
 import { useLang, useT } from "../../_components/i18n";
 
 type Product = {
@@ -78,6 +79,7 @@ export function Till({
   const [mode, setMode] = useState<Mode>("cash");
   const [customer, setCustomer] = useState("");
   const [picking, setPicking] = useState(false);
+  const [closing, setClosing] = useState(false);
   // Customers created here since the page loaded, until the server list catches up.
   const [added, setAdded] = useState<Customer[]>([]);
   const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.name === a.name))];
@@ -330,6 +332,9 @@ export function Till({
       <section aria-label={t.pos.basket} className="g-till-basket">
         <div className="g-till-basket-head">
           <h2 className="text-lg">{t.pos.basket}</h2>
+          <button type="button" className="g-btn g-btn-ghost g-btn-sm ms-auto" onClick={() => setClosing(true)}>
+            {t.cash.closeTill}
+          </button>
           {lines.length > 0 && (
             <button
               type="button"
@@ -663,6 +668,8 @@ export function Till({
         )}
       </section>
 
+      {closing && <CloseTill day={backdated ? saleDate : today} onClose={() => setClosing(false)} />}
+
       {picking && (
         <CustomerPicker
           customers={allCustomers}
@@ -681,6 +688,67 @@ export function Till({
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** End-of-day cash count, asked to be confirmed before it is saved (saveCount). */
+function CloseTill({ day, onClose }: { day: string; onClose: () => void }) {
+  const t = useT();
+  const lang = useLang();
+  const [state, run, pending] = useActionState(saveCount, undefined);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="g-sheet-wrap" onMouseDown={onClose}>
+      <div className="g-sheet" role="dialog" aria-modal aria-label={t.cash.closeTill} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg">{t.cash.closeTill}</h2>
+          <button type="button" className="g-btn g-btn-ghost g-till-step" onClick={onClose} aria-label={t.nav.close}>
+            ×
+          </button>
+        </div>
+        <p className="g-muted text-sm">{longDayLabel(day, lang)}</p>
+        {state?.ok ? (
+          <>
+            <Message state={state} />
+            <button type="button" className="g-btn w-full" onClick={onClose}>
+              {t.nav.close}
+            </button>
+          </>
+        ) : (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              const amount = mad(num(String(fd.get("counted") ?? "")));
+              if (!window.confirm(fill(t.cash.confirmClose, { date: longDayLabel(day, lang), amount }))) return;
+              startTransition(() => run(fd));
+            }}
+          >
+            <input type="hidden" name="date" value={day} />
+            <label className="block">
+              <span className="g-label">{t.cash.countedLabel}</span>
+              <input className="g-input" name="counted" inputMode="decimal" required autoFocus />
+            </label>
+            <label className="block">
+              <span className="g-label">{t.common.notes}</span>
+              <input className="g-input" name="notes" />
+            </label>
+            <p className="g-muted text-xs">{t.cash.countHint}</p>
+            <button type="submit" className="g-btn w-full" disabled={pending}>
+              {pending ? t.common.saving : t.cash.saveCount}
+            </button>
+            <Message state={state} />
+          </form>
+        )}
+      </div>
     </div>
   );
 }

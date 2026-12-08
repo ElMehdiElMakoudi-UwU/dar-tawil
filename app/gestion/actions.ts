@@ -1340,9 +1340,10 @@ export async function deleteMovement(_: FormState, fd: FormData): Promise<FormSt
 }
 
 export async function saveCount(_: FormState, fd: FormData): Promise<FormState> {
-  const user = await requireAdmin();
+  // Closed from the till by whoever is on it; only an admin may count another day.
+  const user = await requireUser();
   return handle(async (t) => {
-    const day = date(fd, "date", t.field.date);
+    const day = user.role === "admin" ? date(fd, "date", t.field.date) : today();
     const counted = number(fd, "counted", { required: true, min: 0, label: t.field.counted })!;
     const notes = text(fd, "notes");
     await sql.begin(async (tx) => {
