@@ -33,7 +33,8 @@ const pieceIsAlt = (p: Product) => !!p.alt_unit && (p.alt_factor ?? 1) < 1;
 /** A variant can also be weighed when stock is kept by weight, not by the piece. */
 const variantWeighable = (p: Product) => !/^(u|pc|pcs|pi[eè]ces?)$/i.test(p.unit.trim());
 type Receipt = { message: string; total: number; tendered: number | null; no?: string; customer?: string };
-type Customer = { name: string; phone: string | null; unpaid: number };
+/** discounts: the customer's negotiated % per product id, put on the lines of a sale on their account. */
+type Customer = { name: string; phone: string | null; unpaid: number; discounts?: Record<number, number> };
 /** Cash, paid on the spot; or put on a customer's account, to be paid later. */
 type Mode = "cash" | "account";
 
@@ -110,6 +111,7 @@ export function Till({
   }, [armed]);
 
   const byId = new Map(products.map((p) => [p.id, p]));
+  const picked = allCustomers.find((c) => c.name === customer);
   const categories = [ALL, ...new Set(products.map((p) => p.category ?? OTHER))];
   const categoryLabel = (c: string) => (c === ALL ? t.pos.all : c === OTHER ? t.pos.other : c);
   const q = search.trim().toLowerCase();
@@ -165,11 +167,23 @@ export function Till({
       if (found) return ls.map((l) => (l === found ? { ...l, qty: String(num(l.qty) + 1) } : l));
       const alt = !v && pieceIsAlt(p);
       const price = v ? v.price : alt ? p.alt_price : p.price;
-      return [...ls, { key, productId: p.id, variant: v?.label ?? "", qty: "1", unitPrice: String(price), discount: "", alt }];
+      const d = mode === "account" ? picked?.discounts?.[p.id] : undefined;
+      return [...ls, { key, productId: p.id, variant: v?.label ?? "", qty: "1", unitPrice: String(price), discount: d ? String(d) : "", alt }];
     });
   }
   /** Search's Enter: a product with variants needs a tap on the right price. */
   const quickAdd = (p: Product) => (p.variants.length ? p.variants.length === 1 && add(p, p.variants[0]) : add(p));
+
+  /** Swaps one customer's discounts for another's (either may be none); a discount changed by hand is left alone. */
+  const switchDiscounts = (from?: Customer, to?: Customer) =>
+    setLines((ls) =>
+      ls.map((l) => {
+        const now = to?.discounts?.[l.productId];
+        if (now) return { ...l, discount: String(now) };
+        const was = from?.discounts?.[l.productId];
+        return was && num(l.discount) === was ? { ...l, discount: "" } : l;
+      }),
+    );
 
   const update = (key: string, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -210,8 +224,6 @@ export function Till({
     charged.current = { total, tendered: isCash && given > 0 ? given : null, customer: isCash ? undefined : customer };
     startTransition(() => run(fd));
   }
-
-  const picked = allCustomers.find((c) => c.name === customer);
 
   return (
     <div className="g-till">
@@ -571,8 +583,12 @@ export function Till({
                   className={`g-btn g-till-big ${m === mode ? "" : "g-btn-ghost"}`}
                   aria-pressed={m === mode}
                   onClick={() => {
+                    if (m === mode) return;
                     setMode(m);
-                    if (m === "account" && !customer) setPicking(true);
+                    // The customer's discounts only go with a sale on their account.
+                    if (m === "cash") switchDiscounts(picked, undefined);
+                    else if (customer) switchDiscounts(undefined, picked);
+                    else setPicking(true);
                   }}
                 >
                   {m === "cash" ? t.pos.cash : t.pos.onAccount}
@@ -653,6 +669,7 @@ export function Till({
           current={customer}
           onPick={(c) => {
             if (!allCustomers.some((x) => x.name === c.name)) setAdded((a) => [...a, c]);
+            switchDiscounts(mode === "account" ? picked : undefined, c);
             setCustomer(c.name);
             setMode("account");
             setPicking(false);

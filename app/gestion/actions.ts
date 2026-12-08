@@ -800,6 +800,50 @@ export async function saveCustomer(_: FormState, fd: FormData): Promise<FormStat
 }
 
 /**
+ * A customer's negotiated discounts: one "d_<productId>" field per product, in %.
+ * Empty or 0 removes it. Changes go to the audit log, as % before → after per SKU.
+ */
+export async function saveCustomerDiscounts(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireAdmin();
+  return handle(async (t) => {
+    const customerId = id(fd, "customer_id");
+    const wanted = new Map<number, number>();
+    for (const key of fd.keys()) {
+      if (!key.startsWith("d_")) continue;
+      const pct = number(fd, key, { min: 0, label: t.common.discountPct }) ?? 0;
+      if (pct > 100) throw new InputError("discountRange");
+      wanted.set(Number(key.slice(2)), Math.round(pct * 100) / 100);
+    }
+    await sql.begin(async (tx) => {
+      const before = await tx<{ product_id: number; sku: string; pct: number }[]>`
+        select d.product_id, p.sku, d.pct from customer_discounts d join products p on p.id = d.product_id where d.customer_id = ${customerId}
+      `;
+      const old = new Map(before.map((b) => [b.product_id, b.pct]));
+      const skus = new Map(
+        (await tx<{ id: number; sku: string }[]>`select id, sku from products where id = any(${[...wanted.keys()]})`).map((p) => [p.id, p.sku]),
+      );
+      const diff: Record<string, [unknown, unknown]> = {};
+      for (const [productId, pct] of wanted) {
+        const was = old.get(productId) ?? 0;
+        if (was === pct || !skus.has(productId)) continue;
+        diff[skus.get(productId)!] = [was, pct];
+        if (pct > 0) {
+          await tx`
+            insert into customer_discounts (customer_id, product_id, pct) values (${customerId}, ${productId}, ${pct})
+            on conflict (customer_id, product_id) do update set pct = excluded.pct
+          `;
+        } else await tx`delete from customer_discounts where customer_id = ${customerId} and product_id = ${productId}`;
+      }
+      if (Object.keys(diff).length) {
+        const [c] = await tx<{ name: string }[]>`select name from customers where id = ${customerId}`;
+        await audit(tx, user.id, "customer_discounts_changed", c?.name ?? customerId, diff);
+      }
+    });
+    refresh();
+  });
+}
+
+/**
  * The till's "new customer" pop-up: a name and maybe a phone, nothing else.
  * Open to staff, like a sale naming a new customer. Hands the name back so the
  * till can select it; a name that already exists is simply picked.

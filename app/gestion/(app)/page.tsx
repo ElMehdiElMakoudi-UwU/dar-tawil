@@ -77,6 +77,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/gestion">)
         <Stat label={t.common.orders} value={summary.orders} note={fill(t.today.lines, { n: summary.lines })} />
         <Stat label={t.today.unpaidToday} value={mad(summary.unpaid)} tone={summary.unpaid > 0 ? "bad" : undefined} note={t.cur} />
         <Stat label={t.common.toReorder} value={low.length} tone={low.length ? "bad" : undefined} />
+        {summary.discount > 0 && <Stat label={t.today.discountsToday} value={mad(summary.discount)} note={t.cur} />}
       </div>
 
       <Section title={t.today.attention}>

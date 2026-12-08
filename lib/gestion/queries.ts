@@ -184,9 +184,10 @@ export async function getSales(month: string) {
 /** Sales KPIs for one day (YYYY-MM-DD); today by default. */
 export async function getTodaySummary(day = today()) {
   await requireUser();
-  const [row] = await sql<{ lines: number; orders: number; total: number; unpaid: number }[]>`
+  const [row] = await sql<{ lines: number; orders: number; total: number; unpaid: number; discount: number }[]>`
     select count(*)::int as lines, count(distinct order_no) filter (where return_of is null)::int as orders,
            coalesce(sum(qty * unit_price * (1 - discount_pct / 100)), 0) as total,
+           coalesce(sum(qty * unit_price * discount_pct / 100), 0) as discount,
            (select coalesce(sum(owed), 0) from (${owedSales(sql`s.date = ${day}`)}) o) as unpaid
     from sales where date = ${day}
   `;
@@ -313,6 +314,26 @@ export async function getCustomer(id: number) {
     group by s.order_no order by 2 desc, 1 desc
   `;
   return { ...c, sales };
+}
+
+/** Every active product with its price, cost and this customer's discount (% of the price, 0 = none). */
+export async function getCustomerDiscounts(customerId: number) {
+  await requireAdmin();
+  return sql<{ id: number; sku: string; name: string; unit: string; price: number; unit_cost: number; pct: number }[]>`
+    select p.id, p.sku, p.name, p.unit, p.price, p.unit_cost, coalesce(d.pct, 0) as pct
+    from products p left join customer_discounts d on d.product_id = p.id and d.customer_id = ${customerId}
+    where p.active
+    order by p.category nulls last, p.name
+  `;
+}
+
+/** All customers' discounts, for the till: customer id → product id → %. */
+export async function getDiscountsByCustomer() {
+  await requireUser();
+  const rows = await sql<{ customer_id: number; product_id: number; pct: number }[]>`select customer_id, product_id, pct from customer_discounts`;
+  const out: Record<number, Record<number, number>> = {};
+  for (const r of rows) (out[r.customer_id] ??= {})[r.product_id] = r.pct;
+  return out;
 }
 
 /* ── orders to prepare ────────────────────────────────────────────── */

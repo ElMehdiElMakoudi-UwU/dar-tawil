@@ -4,10 +4,11 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/gestion/auth";
 import { dateLabel, mad, today, whatsappLink } from "@/lib/gestion/format";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getCustomer, getLists } from "@/lib/gestion/queries";
-import { receivePayment, saveCustomer } from "../../../actions";
+import { getCustomer, getCustomerDiscounts, getLists } from "@/lib/gestion/queries";
+import { receivePayment, saveCustomer, saveCustomerDiscounts } from "../../../actions";
 import { ActionForm, Submit } from "../../../_components/forms";
 import { Empty, Field, PageHeader, Paid, Section, Select, Stat } from "../../../_components/ui";
+import { DiscountRows } from "./discount-rows";
 
 export async function generateMetadata({ params }: PageProps<"/gestion/customers/[id]">): Promise<Metadata> {
   const c = await getCustomer(Number((await params).id));
@@ -18,7 +19,9 @@ export default async function CustomerPage({ params }: PageProps<"/gestion/custo
   const user = await requireUser();
   const c = await getCustomer(Number((await params).id));
   if (!c) notFound();
-  const [lists, lang, t] = await Promise.all([getLists(), getLang(), getT()]);
+  const [lists, lang, t, discounts] = await Promise.all([
+    getLists(), getLang(), getT(), user.role === "admin" ? getCustomerDiscounts(c.id) : null,
+  ]);
   const owed = c.sales.reduce((s, x) => s + x.owed, 0);
   const spent = c.sales.reduce((s, x) => s + x.total, 0);
   const wa = whatsappLink(c.phone);
@@ -100,6 +103,37 @@ export default async function CustomerPage({ params }: PageProps<"/gestion/custo
           <Empty>{t.customer.noSales}</Empty>
         )}
       </Section>
+
+      {discounts && discounts.length > 0 && (
+        <Section title={t.customer.discountsTitle}>
+          <ActionForm action={saveCustomerDiscounts} keep>
+            <input type="hidden" name="customer_id" value={c.id} />
+            <p className="g-muted mb-3 text-xs">{t.customer.discountsHint}</p>
+            <div className="g-table-wrap">
+              <table className="g-table">
+                <thead>
+                  <tr>
+                    <th>{t.common.product}</th>
+                    <th className="num">{t.common.priceMad}</th>
+                    <th className="num">{t.common.cost}</th>
+                    <th className="num">{t.customer.marginMad}</th>
+                    <th className="num">{t.customer.marginPct}</th>
+                    <th className="num">{t.common.discountPct}</th>
+                    <th className="num">{t.customer.discountMad}</th>
+                    <th className="num">{t.customer.marginAfter}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <DiscountRows rows={discounts} />
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-4">
+              <Submit>{t.customer.saveDiscounts}</Submit>
+            </div>
+          </ActionForm>
+        </Section>
+      )}
 
       <Section title={t.customer.detailsTitle}>
         {user.role === "admin" ? (

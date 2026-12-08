@@ -307,6 +307,7 @@ const fr = {
     salesToday: "Ventes du jour",
     lines: "{n} ligne(s)",
     unpaidToday: "Impayé du jour",
+    discountsToday: "Remises du jour",
     todaysOrders: "Commandes du jour",
     noSales: "Aucune vente ce jour-là.",
     runningLow: "Stock bas",
@@ -601,6 +602,7 @@ const fr = {
       control_deleted: "Contrôle de stock supprimé",
       bilan_deleted: "Bilan de période supprimé",
       user_changed: "Utilisateur modifié",
+      customer_discounts_changed: "Remises client modifiées (%)",
     } as Record<string, string>,
     fields: {
       date: "Date", total: "Total", payment: "Paiement", paid: "Payé", lines: "Lignes", product: "Produit", qty: "Qté",
@@ -866,6 +868,13 @@ const fr = {
     leftMad: "Reste dû",
     noSales: "Aucun achat pour l’instant.",
     detailsTitle: "Coordonnées",
+    discountsTitle: "Remises accordées",
+    discountsHint: "Saisissez la remise en % ou en MAD. Elle s’applique d’elle-même à la caisse quand la vente est mise sur le compte de ce client.",
+    marginMad: "Marge (MAD)",
+    marginPct: "Marge %",
+    discountMad: "Remise (MAD)",
+    marginAfter: "Marge après remise",
+    saveDiscounts: "Enregistrer les remises",
   },
 
   catalog: {
@@ -1718,6 +1727,7 @@ const ar: Dict = {
     salesToday: "مبيعات اليوم",
     lines: "{n} سطر",
     unpaidToday: "غير مؤدى في هذا اليوم",
+    discountsToday: "تخفيضات اليوم",
     todaysOrders: "طلبيات اليوم",
     noSales: "لا مبيعات في هذا اليوم.",
     runningLow: "مخزون منخفض",
@@ -2012,6 +2022,7 @@ const ar: Dict = {
       control_deleted: "حذف مراقبة مخزون",
       bilan_deleted: "حذف حصيلة فترة",
       user_changed: "تعديل مستخدم",
+      customer_discounts_changed: "تعديل تخفيضات زبون (%)",
     },
     fields: {
       date: "التاريخ", total: "المجموع", payment: "الأداء", paid: "مؤدى", lines: "الأسطر", product: "المنتج", qty: "الكمية",
@@ -2277,6 +2288,13 @@ const ar: Dict = {
     leftMad: "الباقي",
     noSales: "لا مشتريات بعد.",
     detailsTitle: "المعلومات",
+    discountsTitle: "التخفيضات الممنوحة",
+    discountsHint: "أدخل التخفيض بالنسبة % أو بالدرهم. يُطبَّق تلقائياً في الصندوق عند تسجيل البيع على حساب هذا الزبون.",
+    marginMad: "الهامش (درهم)",
+    marginPct: "الهامش %",
+    discountMad: "التخفيض (درهم)",
+    marginAfter: "الهامش بعد التخفيض",
+    saveDiscounts: "حفظ التخفيضات",
   },
 
   catalog: {
