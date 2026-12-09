@@ -12,12 +12,12 @@ import { fill, isLang, langs, type Dict } from "@/lib/gestion/i18n";
 import { today } from "@/lib/gestion/format";
 import { getLang, getT, LANG_COOKIE } from "@/lib/gestion/lang";
 import { mailConfigured, sendMail } from "@/lib/gestion/mail";
-import { weeklyEmail } from "@/lib/gestion/weekly";
+import { tillEmail, weeklyEmail } from "@/lib/gestion/weekly";
 import { adjustReasons } from "@/lib/gestion/adjust";
 import { audit, changes } from "@/lib/gestion/audit";
 import { chargeKinds, chargePeriods } from "@/lib/gestion/charges";
 import { openingCost } from "@/lib/gestion/packaging";
-import { businessKeys, getPackagingMonth, orderStatuses } from "@/lib/gestion/queries";
+import { adminRecipientsUnchecked, businessKeys, getPackagingMonth, orderStatuses } from "@/lib/gestion/queries";
 import { insertSale, linesTotal, parseLines } from "@/lib/gestion/sale-lines";
 
 /*
@@ -1355,6 +1355,17 @@ export async function saveCount(_: FormState, fd: FormData): Promise<FormState> 
       `;
     });
     refresh();
+    if (!mailConfigured()) return;
+    // The count is saved whatever happens to the mail: a failed send is only reported.
+    try {
+      for (const a of await adminRecipientsUnchecked()) {
+        const mail = await tillEmail(isLang(a.lang) ? a.lang : "fr", day, user.name);
+        await sendMail(a.email, mail.subject, mail.html, mail.text);
+      }
+    } catch (e) {
+      return fill(t.ok.tillMailFailed, { reason: e instanceof Error ? e.message : String(e) });
+    }
+    return t.ok.tillClosed;
   });
 }
 

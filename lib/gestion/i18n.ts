@@ -239,6 +239,8 @@ const fr = {
 
   ok: {
     weeklySent: "Résumé envoyé à {email}.",
+    tillClosed: "Caisse clôturée. Rapport envoyé aux admins.",
+    tillMailFailed: "Caisse clôturée, mais le rapport n’a pas pu partir : {reason}",
     photosAdded: "{n} photo(s) ajoutée(s).",
     saved: "Enregistré.",
     deleted: "Supprimé.",
@@ -543,6 +545,12 @@ const fr = {
     never: "Jamais",
     value: "Valeur au coût",
     noneSleeping: "Tout le stock a bougé sur la période.",
+  },
+
+  tillMail: {
+    subject: "Dar Tawil — clôture de caisse du {date}",
+    closedBy: "Clôturée par",
+    footer: "Envoyé à chaque clôture de caisse par la gestion Dar Tawil.",
   },
 
   weekly: {
@@ -1662,6 +1670,8 @@ const ar: Dict = {
 
   ok: {
     weeklySent: "أُرسل الملخص إلى {email}.",
+    tillClosed: "أُغلق الصندوق. أُرسل التقرير إلى المسؤولين.",
+    tillMailFailed: "أُغلق الصندوق، لكن تعذّر إرسال التقرير: {reason}",
     photosAdded: "أُضيفت {n} صورة.",
     saved: "تم الحفظ.",
     deleted: "تم الحذف.",
@@ -1965,6 +1975,12 @@ const ar: Dict = {
     never: "أبدًا",
     value: "القيمة بالتكلفة",
     noneSleeping: "كل المخزون تحرّك خلال الفترة.",
+  },
+
+  tillMail: {
+    subject: "دار الطويل — إغلاق صندوق يوم {date}",
+    closedBy: "أغلقه",
+    footer: "يُرسل عند كل إغلاق للصندوق من تسيير دار الطويل.",
   },
 
   weekly: {

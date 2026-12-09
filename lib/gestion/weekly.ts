@@ -5,7 +5,7 @@ import { addDays } from "./bilan";
 import { unexplainedGapsUnchecked } from "./controls";
 import { dayLabel, mad, monthLabel, monthRange, pct, today } from "./format";
 import { dictionaries, fill, langDir, type Lang } from "./i18n";
-import { attentionUnchecked, monthlyTargetUnchecked, salesTotalsUnchecked, weekDetailsUnchecked } from "./queries";
+import { attentionUnchecked, cashDaysUnchecked, monthlyTargetUnchecked, salesTotalsUnchecked, weekDetailsUnchecked } from "./queries";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const change = (now: number, before: number) => (before ? `${now >= before ? "+" : ""}${(((now - before) / Math.abs(before)) * 100).toFixed(0)}%` : null);
@@ -67,5 +67,46 @@ ${todo.length ? `<ul style="margin:0;padding-inline-start:20px">${todo.map((i) =
     "", t.today.attention, ...(todo.length ? todo.map((i) => `- ${i.text}`) : [t.today.allClear]),
     "", link,
   ].join("\n");
+  return { subject, html, text };
+}
+
+/**
+ * The till-closing report sent to the admins when a day's cash is counted:
+ * the day's sales, the cash expected (by cashier) against what was counted.
+ * No access check: saveCount checks first.
+ */
+export async function tillEmail(lang: Lang, day: string, closedBy: string) {
+  const t = dictionaries[lang];
+  const m = t.tillMail;
+  const [sales, [d]] = await Promise.all([salesTotalsUnchecked(day, day), cashDaysUnchecked(day, day)]);
+  const expected = d?.cash_sales ?? 0;
+  const counted = d?.counted ?? 0;
+  const gap = counted - expected;
+  const date = dayLabel(day, lang);
+
+  const figures: [string, string, boolean?][] = [
+    [m.closedBy, closedBy],
+    [t.weekly.revenue, `${mad(sales.revenue)} ${t.cur}`],
+    [t.weekly.sales, String(sales.tickets)],
+    [t.cash.cashSales, `${mad(expected)} ${t.cur}`],
+    ...(d?.by ?? []).map(({ name, amount }): [string, string] => [`  · ${name ?? "—"}`, `${mad(amount)} ${t.cur}`]),
+    [t.cash.counted, `${mad(counted)} ${t.cur}`],
+    [t.cash.difference, Math.abs(gap) < 0.005 ? t.cash.matches : `${gap > 0 ? "+" : ""}${mad(gap)} ${t.cur}`, gap < -0.005],
+    ...(d?.notes ? [[t.common.notes, d.notes] as [string, string]] : []),
+  ];
+
+  const subject = fill(m.subject, { date });
+  const link = `${siteUrl}/gestion/admin/cash`;
+  const td = 'style="padding:6px 0;border-bottom:1px solid #eee"';
+  const html = `<!doctype html><html lang="${lang}" dir="${langDir[lang]}"><body style="font-family:Arial,sans-serif;color:#2b211a;max-width:560px;margin:auto;padding:16px">
+<h2 style="margin:0">${esc(t.cash.closeTill)}</h2>
+<p style="color:#6f6356;margin:4px 0 16px">${esc(date)}</p>
+<table style="width:100%;border-collapse:collapse">${figures
+    .map(([k, v, bad]) => `<tr><td ${td}>${esc(k)}</td><td ${td} align="${langDir[lang] === "rtl" ? "left" : "right"}"><b${bad ? ' style="color:#a23b2a"' : ""}>${esc(v)}</b></td></tr>`)
+    .join("")}</table>
+<p style="margin:24px 0"><a href="${link}" style="background:#2b211a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">${esc(t.weekly.open)}</a></p>
+<p style="color:#9a8f82;font-size:12px">${esc(m.footer)}</p>
+</body></html>`;
+  const text = [t.cash.closeTill, date, "", ...figures.map(([k, v]) => `${k}: ${v}`), "", link].join("\n");
   return { subject, html, text };
 }
