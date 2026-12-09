@@ -239,8 +239,7 @@ const fr = {
 
   ok: {
     weeklySent: "Résumé envoyé à {email}.",
-    tillClosed: "Caisse clôturée. Rapport envoyé aux admins.",
-    tillMailFailed: "Caisse clôturée, mais le rapport n’a pas pu partir : {reason}",
+    tillClosed: "Caisse clôturée. Le rapport part par e-mail aux admins.",
     photosAdded: "{n} photo(s) ajoutée(s).",
     saved: "Enregistré.",
     deleted: "Supprimé.",
@@ -1670,8 +1669,7 @@ const ar: Dict = {
 
   ok: {
     weeklySent: "أُرسل الملخص إلى {email}.",
-    tillClosed: "أُغلق الصندوق. أُرسل التقرير إلى المسؤولين.",
-    tillMailFailed: "أُغلق الصندوق، لكن تعذّر إرسال التقرير: {reason}",
+    tillClosed: "أُغلق الصندوق. يُرسل التقرير بالبريد إلى المسؤولين.",
     photosAdded: "أُضيفت {n} صورة.",
     saved: "تم الحفظ.",
     deleted: "تم الحذف.",

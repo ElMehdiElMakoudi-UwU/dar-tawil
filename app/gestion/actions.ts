@@ -3,6 +3,7 @@
 import bcrypt from "bcryptjs";
 import type { TransactionSql } from "postgres";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSession, destroySession, endAllSessions, requireAdmin, requireUser } from "@/lib/gestion/auth";
@@ -1356,15 +1357,13 @@ export async function saveCount(_: FormState, fd: FormData): Promise<FormState> 
     });
     refresh();
     if (!mailConfigured()) return;
-    // The count is saved whatever happens to the mail: a failed send is only reported.
-    try {
+    // Sent after the answer: the till must never wait on the mail server. Failures land in the server log.
+    after(async () => {
       for (const a of await adminRecipientsUnchecked()) {
         const mail = await tillEmail(isLang(a.lang) ? a.lang : "fr", day, user.name);
-        await sendMail(a.email, mail.subject, mail.html, mail.text);
+        await sendMail(a.email, mail.subject, mail.html, mail.text).catch((e) => console.error(`till report to ${a.email} failed:`, e));
       }
-    } catch (e) {
-      return fill(t.ok.tillMailFailed, { reason: e instanceof Error ? e.message : String(e) });
-    }
+    });
     return t.ok.tillClosed;
   });
 }
