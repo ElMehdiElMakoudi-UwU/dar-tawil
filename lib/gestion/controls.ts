@@ -256,7 +256,7 @@ export async function getTillGap(from: string, to = today()) {
   const days = await cashDays(from, to < from ? from : to);
   const counted = days.filter((d) => d.counted != null);
   return {
-    gap: counted.reduce((s, d) => s + (d.counted! - d.cash_sales), 0),
+    gap: counted.reduce((s, d) => s + d.gap!, 0),
     counted: counted.length,
     days: days.length,
   };

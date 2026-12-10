@@ -79,19 +79,23 @@ export async function tillEmail(lang: Lang, day: string, closedBy: string) {
   const t = dictionaries[lang];
   const m = t.tillMail;
   const [sales, [d]] = await Promise.all([salesTotalsUnchecked(day, day), cashDaysUnchecked(day, day)]);
-  const expected = d?.cash_sales ?? 0;
+  const expected = d?.expected ?? 0;
   const counted = d?.counted ?? 0;
-  const gap = counted - expected;
+  const gap = d?.gap ?? counted - expected;
   const date = dayLabel(day, lang);
 
   const figures: [string, string, boolean?][] = [
     [m.closedBy, closedBy],
     [t.weekly.revenue, `${mad(sales.revenue)} ${t.cur}`],
     [t.weekly.sales, String(sales.tickets)],
-    [t.cash.cashSales, `${mad(expected)} ${t.cur}`],
+    [t.cash.opening, `${mad(d?.opening ?? 0)} ${t.cur}`],
+    [t.cash.cashSales, `${mad(d?.cash_sales ?? 0)} ${t.cur}`],
     ...(d?.by ?? []).map(({ name, amount }): [string, string] => [`  · ${name ?? "—"}`, `${mad(amount)} ${t.cur}`]),
+    [t.cash.tillOut, `${mad(-(d?.till_out ?? 0))} ${t.cur}`],
+    [t.cash.expected, `${mad(expected)} ${t.cur}`],
     [t.cash.counted, `${mad(counted)} ${t.cur}`],
     [t.cash.difference, Math.abs(gap) < 0.005 ? t.cash.matches : `${gap > 0 ? "+" : ""}${mad(gap)} ${t.cur}`, gap < -0.005],
+    ...(d?.float_left != null ? [[t.cash.floatLeft, `${mad(d.float_left)} ${t.cur}`], [t.cash.handed, `${mad(counted - d.float_left)} ${t.cur}`]] as [string, string][] : []),
     ...(d?.notes ? [[t.common.notes, d.notes] as [string, string]] : []),
   ];
 

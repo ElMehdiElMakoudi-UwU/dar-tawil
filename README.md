@@ -126,6 +126,13 @@ customer's balance (from the customer page, oldest sales first) is a
 zero is marked paid. The till count compares against cash taken that day,
 sales paid at once and payments received alike.
 
+**Till float and till expenses**: the cashier counts everything in the drawer,
+float included, and says how much stays for tomorrow. Expected = opening float
+(what the previous close left, else the standard float on the Caisse page) +
+cash taken − till expenses logged at the till that day. Till expenses only
+serve the cash check: book their monthly total as one expense from the
+Expenses page.
+
 **Editing a sale** keeps its number and date. It is refused once the sale is
 invoiced, has a return, or came from an order (edit the order instead).
 
