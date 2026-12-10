@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Amiri, IBM_Plex_Sans_Arabic, Jost, Marcellus } from "next/font/google";
 import { langDir } from "@/lib/gestion/i18n";
 import { getLang } from "@/lib/gestion/lang";
+import { ServiceWorker } from "@/components/service-worker";
 import { LangProvider } from "./_components/i18n";
 import "../globals.css";
 import "./gestion.css";
@@ -45,6 +46,7 @@ export default async function GestionRootLayout({ children }: LayoutProps<"/gest
     >
       <body className="g-shell min-h-dvh antialiased">
         <LangProvider lang={lang}>{children}</LangProvider>
+        <ServiceWorker src="/pwa/gestion/sw.js" scope="/gestion" />
       </body>
     </html>
   );

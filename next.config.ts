@@ -6,6 +6,19 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   // The month report was merged into the sales report (?month= carries over).
+  // The back-office worker lives with its manifest in /pwa/gestion/ but
+  // controls /gestion, which a worker may only do when the server allows it.
+  async headers() {
+    return [
+      {
+        source: "/pwa/gestion/sw.js",
+        headers: [
+          { key: "Service-Worker-Allowed", value: "/gestion" },
+          { key: "Cache-Control", value: "no-cache" },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return [{ source: "/gestion/admin/report", destination: "/gestion/admin/sales-report", permanent: false }];
   },
