@@ -21,8 +21,8 @@ export default async function LoginPage() {
   return (
     <AuthCard title={t.auth.loginTitle} sub={t.auth.loginSub}>
       <ActionForm action={login} keep className="space-y-4">
-        <Field label={t.common.email}>
-          <input className="g-input" type="email" name="email" autoComplete="username" required autoFocus />
+        <Field label={t.common.login}>
+          <input className="g-input" name="email" autoCapitalize="none" spellCheck={false} autoComplete="username" required autoFocus />
         </Field>
         <Field label={t.common.password}>
           <input className="g-input" type="password" name="password" autoComplete="current-password" required />

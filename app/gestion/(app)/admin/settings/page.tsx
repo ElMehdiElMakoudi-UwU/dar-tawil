@@ -80,7 +80,7 @@ export default async function SettingsPage() {
               <input className="g-input" name="name" required />
             </Field>
             <Field label={t.settings.emailLogin}>
-              <input className="g-input" type="email" name="email" required autoComplete="off" />
+              <input className="g-input" name="email" required autoCapitalize="none" spellCheck={false} autoComplete="off" />
             </Field>
             <Field label={t.common.password8}>
               <input className="g-input" type="password" name="password" required minLength={8} autoComplete="new-password" />
