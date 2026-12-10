@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/gestion/auth";
 import { dayLabel, mad, monthLabel, parseMonth, today } from "@/lib/gestion/format";
-import { fill } from "@/lib/gestion/i18n";
+import { defaultLang, fill, langs, langShort } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
-import { getEmployees, getPayrollMonth, type Employee } from "@/lib/gestion/queries";
+import { getEmployees, getPayrollMonth, getUsers, type Employee } from "@/lib/gestion/queries";
 import { createPayment, deletePayment, saveEmployee } from "../../../actions";
 import { ActionButton, ActionForm, Submit } from "../../../_components/forms";
 import { Empty, Field, MonthNav, PageHeader, Section, Select, Stat } from "../../../_components/ui";
@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PayrollPage({ searchParams }: PageProps<"/gestion/admin/payroll">) {
   await requireAdmin();
   const month = parseMonth((await searchParams).month);
-  const [employees, { summary, payments }, lang, t] = await Promise.all([getEmployees(), getPayrollMonth(month), getLang(), getT()]);
+  const [employees, { summary, payments }, users, lang, t] = await Promise.all([getEmployees(), getPayrollMonth(month), getUsers(), getLang(), getT()]);
   const kinds = Object.entries(t.payroll.kinds).map(([value, label]) => ({ value, label }));
   const monthName = monthLabel(month, lang);
   const active = employees.filter((e) => e.active);
@@ -148,10 +148,10 @@ export default async function PayrollPage({ searchParams }: PageProps<"/gestion/
                   {e.position && <span className="g-muted font-normal"> · {e.position}</span>}
                   {!e.active && t.payroll.left}
                 </span>
-                <span className="g-muted text-sm tabular-nums">{fill(t.payroll.perMonth, { amount: mad(e.monthly_salary) })}</span>
+                <span className="g-muted text-sm tabular-nums">{e.login && <>{e.login} · </>}{fill(t.payroll.perMonth, { amount: mad(e.monthly_salary) })}</span>
               </summary>
               <ActionForm action={saveEmployee} keep className="mt-4">
-                <EmployeeFields e={e} />
+                <EmployeeFields e={e} users={users} />
                 <div className="mt-4">
                   <Submit>{t.common.save}</Submit>
                 </div>
@@ -161,7 +161,7 @@ export default async function PayrollPage({ searchParams }: PageProps<"/gestion/
         </div>
         <ActionForm action={saveEmployee} className="g-card mt-4">
           <h3 className="mb-3 font-medium">{t.payroll.addTitle}</h3>
-          <EmployeeFields />
+          <EmployeeFields users={users} />
           <div className="mt-4">
             <Submit>{t.payroll.addBtn}</Submit>
           </div>
@@ -171,9 +171,12 @@ export default async function PayrollPage({ searchParams }: PageProps<"/gestion/
   );
 }
 
-async function EmployeeFields({ e }: { e?: Employee }) {
+type Account = { id: number; name: string; email: string; employee: string | null };
+
+async function EmployeeFields({ e, users }: { e?: Employee; users: Account[] }) {
   const t = await getT();
   return (
+    <>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {e && <input type="hidden" name="id" value={e.id} />}
       <Field label={t.common.name}>
@@ -200,6 +203,45 @@ async function EmployeeFields({ e }: { e?: Employee }) {
           {t.payroll.stillWorking}
         </label>
       )}
+    </div>
+    <LoginFields e={e} users={users} />
+    </>
+  );
+}
+
+/** Pick the employee's login among the free accounts, or make a new one (shown when ticked, no JS). */
+async function LoginFields({ e, users }: { e?: Employee; users: Account[] }) {
+  const t = await getT();
+  const free = users.filter((u) => !u.employee || u.id === e?.user_id).map((u) => ({ value: u.id, label: `${u.name} · ${u.email}` }));
+  const box = `new-login-${e?.id ?? "add"}`;
+  const roles = [
+    { value: "staff", label: t.settings.roleStaff },
+    { value: "admin", label: t.settings.roleAdmin },
+  ];
+  return (
+    <div className="mt-4 border-t border-[var(--g-line)] pt-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Field label={t.payroll.login}>
+          <Select name="user_id" options={free} defaultValue={e?.user_id} blank={t.payroll.noLogin} />
+        </Field>
+      </div>
+      <input type="checkbox" id={box} name="new_login" className="peer mt-3 size-4 align-middle accent-[var(--color-accent)]" />
+      <label htmlFor={box} className="ms-2 align-middle">{t.payroll.newLogin}</label>
+      <div className="mt-3 hidden gap-4 peer-checked:grid sm:grid-cols-2 lg:grid-cols-4">
+        <Field label={t.settings.emailLogin}>
+          <input className="g-input" type="email" name="email" autoComplete="off" />
+        </Field>
+        <Field label={t.common.password8}>
+          <input className="g-input" type="password" name="password" minLength={8} autoComplete="new-password" />
+        </Field>
+        <Field label={t.common.role}>
+          <Select name="role" options={roles} defaultValue="staff" blank={false} />
+        </Field>
+        <Field label={t.lang}>
+          <Select name="lang" options={langs.map((l) => ({ value: l, label: langShort[l] }))} defaultValue={defaultLang} blank={false} />
+        </Field>
+      </div>
+      <p className="g-muted mt-3 text-xs">{t.payroll.loginHint}</p>
     </div>
   );
 }

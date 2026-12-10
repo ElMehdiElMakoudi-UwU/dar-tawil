@@ -1257,7 +1257,7 @@ export async function savePackagingCounts(_: FormState, fd: FormData): Promise<F
 /* ── staff & payroll ──────────────────────────────────────────────── */
 
 export async function saveEmployee(_: FormState, fd: FormData): Promise<FormState> {
-  await requireAdmin();
+  const me = await requireAdmin();
   return handle(async (t) => {
     const employeeId = Number(fd.get("id")) || null;
     const startDate = String(fd.get("start_date") ?? "");
@@ -1270,9 +1270,30 @@ export async function saveEmployee(_: FormState, fd: FormData): Promise<FormStat
       notes: text(fd, "notes"),
       active: employeeId ? checked(fd, "active") : true,
     };
-    if (employeeId) await sql`update employees set ${sql(values)} where id = ${employeeId}`;
-    else await sql`insert into employees ${sql(values)}`;
+    // The login: a new account made here, an existing one picked in the list, or none.
+    const login = checked(fd, "new_login") ? await loginFields(fd, t) : null;
+    const linked = login ? null : Number(fd.get("user_id")) || null;
+    if (!values.active && linked === me.id) throw new InputError("ownAdmin");
+    let signOut: number | null = null;
+    await sql.begin(async (tx) => {
+      const userId = login
+        ? (await tx<{ id: number }[]>`insert into users ${tx({ ...login, name: values.name })} returning id`)[0].id
+        : linked;
+      const row = { ...values, user_id: userId };
+      if (employeeId) await tx`update employees set ${tx(row)} where id = ${employeeId}`;
+      else await tx`insert into employees ${tx(row)}`;
+      // Leaving the shop also closes the app: the account is switched off.
+      if (!values.active && userId) {
+        const [off] = await tx<{ name: string }[]>`update users set active = false where id = ${userId} and active returning name`;
+        if (off) {
+          await audit(tx, me.id, "user_changed", off.name, changes({ active: true }, { active: false }));
+          signOut = userId;
+        }
+      }
+    });
+    if (signOut) await endAllSessions(signOut);
     refresh();
+    if (login) return fill(t.ok.userCreated, { name: values.name });
   });
 }
 
@@ -1510,15 +1531,21 @@ export async function saveBusiness(_: FormState, fd: FormData): Promise<FormStat
   });
 }
 
+/** A new account's sign-in fields, password already hashed. */
+async function loginFields(fd: FormData, t: Dict) {
+  return {
+    email: text(fd, "email", { required: true, label: t.field.email })!.toLowerCase(),
+    password_hash: await bcrypt.hash(passwordField(fd), 12),
+    role: oneOf(fd, "role", ["admin", "staff"] as const, t.field.role),
+    lang: oneOf(fd, "lang", langs, t.lang),
+  };
+}
+
 export async function createUser(_: FormState, fd: FormData): Promise<FormState> {
   await requireAdmin();
   return handle(async (t) => {
     const name = text(fd, "name", { required: true, label: t.field.name })!;
-    const email = text(fd, "email", { required: true, label: t.field.email })!.toLowerCase();
-    const role = oneOf(fd, "role", ["admin", "staff"] as const, t.field.role);
-    const lang = oneOf(fd, "lang", langs, t.lang);
-    const hash = await bcrypt.hash(passwordField(fd), 12);
-    await sql`insert into users (name, email, password_hash, role, lang) values (${name}, ${email}, ${hash}, ${role}, ${lang})`;
+    await sql`insert into users ${sql({ ...(await loginFields(fd, t)), name })}`;
     refresh();
     return fill(t.ok.userCreated, { name });
   });

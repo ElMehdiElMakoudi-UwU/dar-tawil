@@ -694,6 +694,10 @@ const fr = {
     monthlySalaryMad: "Salaire mensuel (MAD)",
     startDate: "Date d’embauche",
     stillWorking: "Travaille toujours ici",
+    login: "Accès à l’application",
+    noLogin: "Pas d’accès",
+    newLogin: "Créer un nouvel accès (e-mail et mot de passe)",
+    loginHint: "Quand l’employé part, son accès est désactivé et il est déconnecté.",
   },
 
   prep: {
@@ -797,6 +801,7 @@ const fr = {
     adminStrong: "Les admins",
     adminText: " voient et modifient tout.",
     you: " (vous)",
+    employeeOf: "Fiche paie : {name}",
     disabled: "Désactivé",
     newPassword: "Nouveau mot de passe (laisser vide pour le garder)",
     canSignIn: "Peut se connecter",
@@ -2157,6 +2162,10 @@ const ar: Dict = {
     monthlySalaryMad: "الأجر الشهري (درهم)",
     startDate: "تاريخ البدء",
     stillWorking: "لا يزال يعمل هنا",
+    login: "الدخول إلى التطبيق",
+    noLogin: "بدون دخول",
+    newLogin: "إنشاء دخول جديد (بريد وكلمة مرور)",
+    loginHint: "عند مغادرة الموظف، يُعطَّل دخوله ويُسجَّل خروجه.",
   },
 
   prep: {
@@ -2260,6 +2269,7 @@ const ar: Dict = {
     adminStrong: "المسؤولون",
     adminText: " يرون كل شيء ويعدّلونه.",
     you: " (أنت)",
+    employeeOf: "ملف الأجور: {name}",
     disabled: "معطَّل",
     newPassword: "كلمة مرور جديدة (اتركها فارغة للإبقاء عليها)",
     canSignIn: "يمكنه تسجيل الدخول",
