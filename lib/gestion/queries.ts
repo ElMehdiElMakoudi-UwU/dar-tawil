@@ -686,13 +686,16 @@ export async function getPackagingMonths() {
 export type Employee = {
   id: number; name: string; position: string | null; phone: string | null; monthly_salary: number;
   start_date: string | null; active: boolean; notes: string | null;
+  user_id: number | null; login: string | null;
 };
 
 export async function getEmployees() {
   await requireAdmin();
   return sql<Employee[]>`
-    select id, name, position, phone, monthly_salary, start_date, active, notes
-    from employees order by active desc, name
+    select e.id, e.name, e.position, e.phone, e.monthly_salary, e.start_date, e.active, e.notes,
+           e.user_id, u.email as login
+    from employees e left join users u on u.id = e.user_id
+    order by e.active desc, e.name
   `;
 }
 
@@ -1066,8 +1069,10 @@ export async function getDashboard(year: number, month?: number) {
 
 export async function getUsers() {
   await requireAdmin();
-  return sql<{ id: number; name: string; email: string; role: "admin" | "staff"; lang: Lang; active: boolean; created_at: Date }[]>`
-    select id, name, email, role, lang, active, created_at from users order by active desc, role, name
+  return sql<{ id: number; name: string; email: string; role: "admin" | "staff"; lang: Lang; active: boolean; created_at: Date; employee: string | null }[]>`
+    select u.id, u.name, u.email, u.role, u.lang, u.active, u.created_at, e.name as employee
+    from users u left join employees e on e.user_id = u.id
+    order by u.active desc, u.role, u.name
   `;
 }
 

@@ -40,6 +40,7 @@ export default async function SettingsPage() {
                 <span className={u.active ? "font-medium" : "g-muted"}>
                   {u.name} <span className="g-muted font-normal">· {u.email}</span>
                   {u.id === me.id && <span className="g-muted font-normal">{t.settings.you}</span>}
+                  {u.employee && <span className="g-muted font-normal"> · {fill(t.settings.employeeOf, { name: u.employee })}</span>}
                 </span>
                 <span className="flex items-center gap-2 text-sm">
                   <span className={`g-badge ${u.role === "admin" ? "g-badge-good" : "g-badge-muted"}`}>{t.roles[u.role]}</span>
