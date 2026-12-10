@@ -26,7 +26,7 @@ export function PrintBar({ auto }: { auto: boolean }) {
 }
 
 /**
- * A ticket goes on an 80 mm roll: the page is made exactly as long as the
+ * A ticket goes on a 58 mm roll: the page is made exactly as long as the
  * ticket, so the printer cuts right under it instead of feeding a blank A4's
  * worth of paper. Measured again just before printing, in case fonts or
  * anything else changed its height.
@@ -39,7 +39,7 @@ export function ReceiptPage() {
       const sheet = document.querySelector<HTMLElement>(".p-receipt .p-sheet");
       if (!sheet) return;
       const mm = Math.ceil((sheet.getBoundingClientRect().height * 25.4) / 96) + 4;
-      style.textContent = `@page receipt { size: 80mm ${mm}mm; margin: 0; }`;
+      style.textContent = `@page receipt { size: 58mm ${mm}mm; margin: 0; }`;
     };
     fit();
     document.fonts.ready.then(fit);

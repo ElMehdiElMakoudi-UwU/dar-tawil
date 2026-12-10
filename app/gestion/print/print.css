@@ -1,4 +1,4 @@
-/* Receipts (80 mm thermal roll) and invoices (A4). Black on white whatever
+/* Receipts (58 mm thermal roll) and invoices (A4). Black on white whatever
    the palette, since that is what the printer has. */
 
 @layer components {
@@ -38,27 +38,31 @@
 .p-brand { font-family: var(--font-marcellus), serif; font-size: 1.35em; letter-spacing: 0.02em; }
 
 /* ── receipt ──
-   Same size on screen and on paper (80 mm roll, ~72 mm printable), so what
-   the till shows is what comes out. Pure black and a heavier weight: a
-   thermal head prints greys and hairlines faint or not at all. */
+   Same size on screen and on paper: a 58 mm roll (Rongta RPP200), of which
+   the head prints only the middle 48 mm, hence the 5 mm sides. Pure black and
+   a heavier weight: a thermal head prints greys and hairlines faint or not at
+   all. Long names and amounts wrap rather than run off the paper. */
 .p-receipt { --p-soft: #000; --p-rule: #000; }
 .p-receipt .p-sheet {
-  width: 80mm;
-  padding: 4mm 4mm 6mm;
-  font-size: 13px;
+  width: 58mm;
+  padding: 3mm 5mm 5mm;
+  font-size: 11.5px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.3;
   color: #000;
+  overflow-wrap: anywhere;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
-.p-receipt .p-brand { font-size: 1.6em; font-weight: 400; line-height: 1.15; margin-bottom: 0.2rem; }
+.p-receipt .p-row { gap: 0.4rem; flex-wrap: wrap; }
+.p-receipt .p-row > :last-child { margin-inline-start: auto; white-space: nowrap; }
+.p-receipt .p-brand { font-size: 1.5em; font-weight: 400; line-height: 1.15; margin-bottom: 0.2rem; }
 .p-receipt hr { border-top-width: 1.5px; margin: 0.45rem 0; }
-.p-receipt .p-lines li + li { margin-top: 0.35rem; }
+.p-receipt .p-lines li + li { margin-top: 0.3rem; }
 .p-receipt .p-item { font-weight: 600; }
 .p-receipt .p-amount { font-weight: 600; }
 .p-receipt .p-total {
-  font-size: 1.45em;
+  font-size: 1.3em;
   font-weight: 700;
   margin: 0.25rem 0;
   padding: 0.2rem 0;
@@ -126,7 +130,7 @@
 .p-receipt .p-sheet { page: receipt; }
 .p-invoice .p-sheet { page: invoice; }
 /* The height is set to the ticket's own by ReceiptPage once it has rendered. */
-@page receipt { size: 80mm 200mm; margin: 0; }
+@page receipt { size: 58mm 200mm; margin: 0; }
 @page invoice { size: A4; margin: 12mm; }
 
 /* The root layout's full-height body would add a blank page after a short ticket. */
