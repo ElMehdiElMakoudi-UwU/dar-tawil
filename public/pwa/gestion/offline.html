@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcfbf8">
+  <meta name="robots" content="noindex">
+  <title>Hors ligne — Dar Tawil Gestion</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100dvh; display: grid; place-items: center;
+      background: #f6f3ee; color: #2d2219; text-align: center; padding: 2rem;
+      font-family: "Jost", "Segoe UI", system-ui, sans-serif;
+    }
+    main { max-width: 28rem; background: #fff; border: 1px solid #e8e1d5; padding: 2rem 1.75rem; }
+    img { width: 72px; height: 72px; margin-bottom: 1.25rem; }
+    h1 { font-family: "Marcellus", Georgia, serif; font-weight: 400; font-size: 1.5rem; color: #6b4d22; margin: 0 0 .75rem; }
+    p { margin: .25rem 0; line-height: 1.6; color: #6f6356; }
+    .ar { direction: rtl; font-family: "Geeza Pro", "Segoe UI", sans-serif; margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid #e8e1d5; }
+    .ar h1 { font-family: inherit; font-weight: 600; }
+    button {
+      margin-top: 1.75rem; border: 0; padding: .8rem 1.6rem; cursor: pointer;
+      background: #6b4d22; color: #fff; font: inherit; font-size: .9rem;
+    }
+    button:hover { background: #2d2219; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/pwa/gestion/icon-192.png" alt="Dar Tawil Gestion">
+    <h1>Pas de connexion</h1>
+    <p>La gestion a besoin d'Internet : ventes, stock et caisse viennent toujours du serveur. Rien n'a été enregistré hors ligne.</p>
+    <div class="ar" lang="ar">
+      <h1>لا يوجد اتصال</h1>
+      <p>تحتاج الإدارة إلى الإنترنت: المبيعات والمخزون والصندوق تأتي دائماً من الخادم. لم يُحفظ أي شيء دون اتصال.</p>
+    </div>
+    <button type="button" onclick="location.reload()">Réessayer · أعد المحاولة</button>
+  </main>
+</body>
+</html>
