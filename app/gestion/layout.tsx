@@ -28,7 +28,10 @@ const plexArabic = IBM_Plex_Sans_Arabic({
 export const metadata: Metadata = {
   title: { default: "Gestion", template: "%s — Dar Tawil gestion" },
   robots: { index: false, follow: false },
-  icons: { icon: "/brand/icon.png" },
+  icons: { icon: "/brand/icon.png", apple: "/pwa/gestion/apple-touch-icon.png" },
+  // Its own installable app, apart from the public site's app/manifest.ts.
+  manifest: "/pwa/gestion/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Dar Tawil Gestion", statusBarStyle: "default" },
 };
 
 export default async function GestionRootLayout({ children }: LayoutProps<"/gestion">) {
