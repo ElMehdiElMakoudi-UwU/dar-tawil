@@ -25,8 +25,8 @@ export default async function SetupPage() {
         <Field label={t.auth.yourName}>
           <input className="g-input" name="name" autoComplete="name" required autoFocus />
         </Field>
-        <Field label={t.common.email}>
-          <input className="g-input" type="email" name="email" autoComplete="username" required />
+        <Field label={t.common.login}>
+          <input className="g-input" name="email" autoCapitalize="none" spellCheck={false} autoComplete="username" required />
         </Field>
         <Field label={t.common.password8}>
           <input className="g-input" type="password" name="password" autoComplete="new-password" minLength={8} required />

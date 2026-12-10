@@ -92,7 +92,7 @@ export async function logout() {
 export async function setup(_: FormState, fd: FormData): Promise<FormState> {
   const result = await handle(async (t) => {
     const name = text(fd, "name", { required: true, label: t.field.name })!;
-    const email = text(fd, "email", { required: true, label: t.field.email })!.toLowerCase();
+    const email = loginId(fd);
     const password = passwordField(fd);
     const hash = await bcrypt.hash(password, 12);
     const created = await sql.begin(async (tx) => {
@@ -109,6 +109,13 @@ export async function setup(_: FormState, fd: FormData): Promise<FormState> {
   });
   if (result?.error) return result;
   redirect("/gestion");
+}
+
+/** The sign-in name: an email or a plain username (some staff have no email). Stored in users.email. */
+function loginId(fd: FormData) {
+  const v = String(fd.get("email") ?? "").trim().toLowerCase();
+  if (!/^[a-z0-9._@+-]{3,}$/.test(v)) throw new InputError("loginId");
+  return v;
 }
 
 function passwordField(fd: FormData, key = "password") {
@@ -1478,6 +1485,7 @@ export async function sendWeeklyNow(_: FormState, fd: FormData): Promise<FormSta
   const user = await requireAdmin();
   return handle(async (t) => {
     if (!mailConfigured()) throw new InputError("mailOff");
+    if (!user.email.includes("@")) throw new InputError("noEmail");
     const mail = await weeklyEmail(await getLang());
     try {
       await sendMail(user.email, mail.subject, mail.html, mail.text);
@@ -1534,7 +1542,7 @@ export async function saveBusiness(_: FormState, fd: FormData): Promise<FormStat
 /** A new account's sign-in fields, password already hashed. */
 async function loginFields(fd: FormData, t: Dict) {
   return {
-    email: text(fd, "email", { required: true, label: t.field.email })!.toLowerCase(),
+    email: loginId(fd),
     password_hash: await bcrypt.hash(passwordField(fd), 12),
     role: oneOf(fd, "role", ["admin", "staff"] as const, t.field.role),
     lang: oneOf(fd, "lang", langs, t.lang),

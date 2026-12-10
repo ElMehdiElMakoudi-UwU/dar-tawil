@@ -229,7 +229,7 @@ async function LoginFields({ e, users }: { e?: Employee; users: Account[] }) {
       <label htmlFor={box} className="ms-2 align-middle">{t.payroll.newLogin}</label>
       <div className="mt-3 hidden gap-4 peer-checked:grid sm:grid-cols-2 lg:grid-cols-4">
         <Field label={t.settings.emailLogin}>
-          <input className="g-input" type="email" name="email" autoComplete="off" />
+          <input className="g-input" name="email" autoCapitalize="none" spellCheck={false} autoComplete="off" />
         </Field>
         <Field label={t.common.password8}>
           <input className="g-input" type="password" name="password" minLength={8} autoComplete="new-password" />

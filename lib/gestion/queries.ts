@@ -980,7 +980,7 @@ export async function weekDetailsUnchecked(from: string, to: string) {
 
 /** Active admins: who gets the weekly email, each in their own language. */
 export async function adminRecipientsUnchecked() {
-  return sql<{ email: string; name: string; lang: string }[]>`select email, name, lang from users where role = 'admin' and active order by id`;
+  return sql<{ email: string; name: string; lang: string }[]>`select email, name, lang from users where role = 'admin' and active and email like '%@%' order by id`;
 }
 
 /* ── admin: audit log ─────────────────────────────────────────────── */
