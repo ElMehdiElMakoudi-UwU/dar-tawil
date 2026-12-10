@@ -18,7 +18,7 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
   const from = `${year}-01-01`;
   const to = `${year}-12-31`;
 
-  const [sales, payments, invoices, purchases, expenses, payroll, movements, counts, adjustments, products, customers, packReceipts, packCounts] = await Promise.all([
+  const [sales, payments, invoices, purchases, expenses, payroll, movements, counts, tillOut, adjustments, products, customers, packReceipts, packCounts] = await Promise.all([
     sql`
       select s.date, s.order_no, ro.order_no as return_of, c.name as customer, s.channel, p.sku, p.name as product, s.variant,
              s.qty, s.unit, s.unit_price, s.discount_pct, s.qty * s.unit_price * (1 - s.discount_pct / 100) as total,
@@ -47,7 +47,8 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
       from payroll p join employees e on e.id = p.employee_id
       where p.date between ${from} and ${to} order by p.date, p.id`,
     sql`select date, account, direction, category, amount, notes from cash_movements where date between ${from} and ${to} order by date, id`,
-    sql`select date, counted, notes from cash_counts where date between ${from} and ${to} order by date`,
+    sql`select date, opening, counted, float_left, notes from cash_counts where date between ${from} and ${to} order by date`,
+    sql`select t.date, t.description, t.amount, u.name as by from till_expenses t left join users u on u.id = t.created_by where t.date between ${from} and ${to} order by t.date, t.id`,
     sql`
       select a.date, p.sku, p.name as product, a.qty, p.unit, a.reason, a.qty * a.unit_cost as value, a.notes, u.name as by
       from stock_adjustments a join products p on p.id = a.product_id left join users u on u.id = a.created_by
@@ -125,8 +126,13 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
     },
     {
       name: "Comptages caisse",
-      columns: ["Date", "Compté", "Notes"],
-      rows: counts.map((r) => [d(r.date), m(r.counted), r.notes]),
+      columns: ["Date", "Fond d’ouverture", "Compté", "Fond laissé", "Notes"],
+      rows: counts.map((r) => [d(r.date), m(r.opening), m(r.counted), r.float_left == null ? null : m(r.float_left), r.notes]),
+    },
+    {
+      name: "Dépenses de caisse",
+      columns: ["Date", "Motif", "Montant", "Saisi par"],
+      rows: tillOut.map((r) => [d(r.date), r.description, m(r.amount), r.by]),
     },
     {
       name: "Pertes & inventaire",
@@ -171,7 +177,7 @@ export async function yearWorkbook(year: number): Promise<Sheet[]> {
 export const backupTables = [
   "users", "lists", "settings", "products", "product_variants", "customers", "employees",
   "orders", "order_lines", "sales", "sale_payments", "invoices",
-  "purchases", "purchase_lines", "expenses", "charges", "charge_months", "packaging_items", "packaging_receipts", "packaging_counts", "payroll", "cash_movements", "cash_counts", "stock_controls", "stock_adjustments", "stock_control_lines",
+  "purchases", "purchase_lines", "expenses", "charges", "charge_months", "packaging_items", "packaging_receipts", "packaging_counts", "payroll", "cash_movements", "cash_counts", "till_expenses", "stock_controls", "stock_adjustments", "stock_control_lines",
   "catalog_packs", "catalog_variants", "catalog_images", "audit_log",
 ] as const;
 export const backupSequences = ["order_seq", "prep_order_seq", "return_seq"] as const;

@@ -9,7 +9,7 @@ import { createSession, destroySession, endAllSessions, requireAdmin, requireUse
 import { sql } from "@/lib/gestion/db";
 import { checked, date, handle, id, InputError, number, oneOf, text, type FormState } from "@/lib/gestion/form";
 import { fill, isLang, langs, type Dict } from "@/lib/gestion/i18n";
-import { today } from "@/lib/gestion/format";
+import { mad, today } from "@/lib/gestion/format";
 import { getLang, getT, LANG_COOKIE } from "@/lib/gestion/lang";
 import { mailConfigured, sendMail } from "@/lib/gestion/mail";
 import { tillEmail, weeklyEmail } from "@/lib/gestion/weekly";
@@ -17,7 +17,7 @@ import { adjustReasons } from "@/lib/gestion/adjust";
 import { audit, changes } from "@/lib/gestion/audit";
 import { chargeKinds, chargePeriods } from "@/lib/gestion/charges";
 import { openingCost } from "@/lib/gestion/packaging";
-import { adminRecipientsUnchecked, businessKeys, getPackagingMonth, orderStatuses } from "@/lib/gestion/queries";
+import { adminRecipientsUnchecked, businessKeys, getPackagingMonth, openingFloat, orderStatuses } from "@/lib/gestion/queries";
 import { insertSale, linesTotal, parseLines } from "@/lib/gestion/sale-lines";
 
 /*
@@ -1341,21 +1341,30 @@ export async function deleteMovement(_: FormState, fd: FormData): Promise<FormSt
 
 export async function saveCount(_: FormState, fd: FormData): Promise<FormState> {
   // Closed from the till by whoever is on it; only an admin may count another day.
+  // The cashier counts everything in the drawer, float included, and says how
+  // much stays in it for the next day; the rest goes to the manager.
   const user = await requireUser();
   return handle(async (t) => {
     const day = user.role === "admin" ? date(fd, "date", t.field.date) : today();
-    const counted = number(fd, "counted", { required: true, min: 0, label: t.field.counted })!;
+    const counted = round2(number(fd, "counted", { required: true, min: 0, label: t.field.counted })!);
+    const floatLeft = round2(number(fd, "float_left", { required: true, min: 0, label: t.field.floatLeft })!);
+    if (floatLeft > counted) throw new InputError("floatAboveCounted");
     const notes = text(fd, "notes");
     await sql.begin(async (tx) => {
-      const [before] = await tx<{ counted: number }[]>`select counted from cash_counts where date = ${day} for update`;
-      if (before && before.counted !== counted) await audit(tx, user.id, "count_changed", day, { counted: [before.counted, counted] });
+      const [before] = await tx<{ counted: number; float_left: number | null }[]>`select counted, float_left from cash_counts where date = ${day} for update`;
+      if (before && (before.counted !== counted || before.float_left !== floatLeft)) {
+        await audit(tx, user.id, "count_changed", day, changes({ counted: before.counted, float_left: before.float_left }, { counted, float_left: floatLeft }));
+      }
+      // A recount keeps the day's opening float: an admin may have corrected it.
       await tx`
-        insert into cash_counts (date, counted, notes, created_by) values (${day}, ${counted}, ${notes}, ${user.id})
-        on conflict (date) do update set counted = excluded.counted, notes = excluded.notes
+        insert into cash_counts (date, counted, float_left, opening, notes, created_by)
+        values (${day}, ${counted}, ${floatLeft}, ${openingFloat(day)}, ${notes}, ${user.id})
+        on conflict (date) do update set counted = excluded.counted, float_left = excluded.float_left, notes = excluded.notes
       `;
     });
     refresh();
-    if (!mailConfigured()) return;
+    const hand = fill(t.ok.handOver, { amount: mad(counted - floatLeft) });
+    if (!mailConfigured()) return `${t.ok.tillClosedOnly} ${hand}`;
     // The count is saved whatever happens to the mail: a failed send is only reported.
     try {
       for (const a of await adminRecipientsUnchecked()) {
@@ -1363,9 +1372,67 @@ export async function saveCount(_: FormState, fd: FormData): Promise<FormState> 
         await sendMail(a.email, mail.subject, mail.html, mail.text);
       }
     } catch (e) {
-      return fill(t.ok.tillMailFailed, { reason: e instanceof Error ? e.message : String(e) });
+      return `${fill(t.ok.tillMailFailed, { reason: e instanceof Error ? e.message : String(e) })} ${hand}`;
     }
-    return t.ok.tillClosed;
+    return `${t.ok.tillClosed} ${hand}`;
+  });
+}
+
+/** Admin: the float a counted day opened with, when the manager added or took cash before opening. */
+export async function saveOpening(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireAdmin();
+  return handle(async (t) => {
+    const day = date(fd, "date", t.field.date);
+    const opening = round2(number(fd, "opening", { required: true, min: 0, label: t.field.opening })!);
+    await sql.begin(async (tx) => {
+      const [before] = await tx<{ opening: number }[]>`select opening from cash_counts where date = ${day} for update`;
+      if (!before) throw new InputError("notCountedYet");
+      if (before.opening === opening) return;
+      await tx`update cash_counts set opening = ${opening} where date = ${day}`;
+      await audit(tx, user.id, "count_changed", day, { opening: [before.opening, opening] });
+    });
+    refresh();
+  });
+}
+
+/** Admin: the float the first close starts from, when no earlier close left one. Empty clears it. */
+export async function saveStandardFloat(_: FormState, fd: FormData): Promise<FormState> {
+  await requireAdmin();
+  return handle(async (t) => {
+    const amount = number(fd, "standard_float", { min: 0, label: t.field.amount });
+    if (amount != null) {
+      await sql`insert into settings (key, value) values ('standard_float', ${String(round2(amount))}) on conflict (key) do update set value = excluded.value`;
+    } else {
+      await sql`delete from settings where key = 'standard_float'`;
+    }
+    refresh();
+  });
+}
+
+/** Cash paid out of the till by the cashier; always dated today. */
+export async function addTillExpense(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  return handle(async (t) => {
+    const amount = round2(number(fd, "amount", { required: true, min: 0.01, label: t.field.amount })!);
+    const description = text(fd, "description", { required: true, label: t.field.whatFor })!;
+    await sql`insert into till_expenses (date, amount, description, created_by) values (${today()}, ${amount}, ${description}, ${user.id})`;
+    refresh();
+    return t.ok.added;
+  });
+}
+
+/** Staff may take back a till expense on the day it was paid; an admin, any day. Always logged. */
+export async function deleteTillExpense(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireUser();
+  return handle(async (t) => {
+    const onlyToday = user.role === "admin" ? sql`` : sql`and date = ${today()}`;
+    const [e] = await sql<{ date: string; description: string; amount: number }[]>`
+      delete from till_expenses where id = ${id(fd)} ${onlyToday} returning date, description, amount
+    `;
+    if (!e) throw new InputError("tillExpenseLocked");
+    await audit(sql, user.id, "till_expense_deleted", e.description, e);
+    refresh();
+    return t.ok.deleted;
   });
 }
 

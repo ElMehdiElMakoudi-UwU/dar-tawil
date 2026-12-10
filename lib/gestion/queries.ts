@@ -733,13 +733,24 @@ export async function cashDays(from: string, to: string) {
   return cashDaysUnchecked(from, to);
 }
 
+/**
+ * The float in the till when a day opens: what was left at the previous close,
+ * else the standard float (setting), else 0. `day` is a date value or column.
+ */
+export const openingFloat = (day: string | ReturnType<typeof sql>) => sql`coalesce(
+  (select p.float_left from cash_counts p where p.date < ${day} order by p.date desc limit 1),
+  (select value::numeric from settings where key = 'standard_float'),
+  0)`;
+
 /** cashDays without the access check: for the weekly email, whose caller checks first. */
 export async function cashDaysUnchecked(from: string, to: string) {
   // Cash that came in per day: sales paid in one go (refunds net out as
   // negative lines), plus deposits and payments on account on the day they
   // were received. A sale paid in several goes counts only through its payments.
+  // expected = opening float + cash sales − till expenses; gap = counted − expected.
   return sql<{
     date: string; cash_sales: number; counted: number | null; count_id: number | null; notes: string | null;
+    opening: number; till_out: number; expected: number; gap: number | null; float_left: number | null;
     /** Who took that cash in, most first. */
     by: { name: string | null; amount: number }[] | null;
   }[]>`
@@ -751,15 +762,51 @@ export async function cashDaysUnchecked(from: string, to: string) {
       union all
       select date, created_by, amount from sale_payments where date between ${from} and ${to} and payment = 'Cash'
     ),
-    d as (select date from c union select date from cash_counts where date between ${from} and ${to})
-    select d.date, coalesce((select sum(amount) from c where c.date = d.date), 0) as cash_sales,
-           cc.counted, cc.id as count_id, cc.notes,
-           (select json_agg(json_build_object('name', u.name, 'amount', round(x.amount, 2)) order by x.amount desc)
-              from (select created_by, sum(amount) as amount from c where c.date = d.date group by 1) x
-              left join users u on u.id = x.created_by) as by
-    from d left join cash_counts cc on cc.date = d.date
-    order by d.date desc
+    d as (
+      select date from c
+      union select date from cash_counts where date between ${from} and ${to}
+      union select date from till_expenses where date between ${from} and ${to}
+    ),
+    x as (
+      select d.date, coalesce((select sum(amount) from c where c.date = d.date), 0) as cash_sales,
+             coalesce((select sum(amount) from till_expenses te where te.date = d.date), 0) as till_out,
+             coalesce(cc.opening, ${openingFloat(sql`d.date`)}) as opening,
+             cc.counted, cc.id as count_id, cc.notes, cc.float_left,
+             (select json_agg(json_build_object('name', u.name, 'amount', round(b.amount, 2)) order by b.amount desc)
+                from (select created_by, sum(amount) as amount from c where c.date = d.date group by 1) b
+                left join users u on u.id = b.created_by) as by
+      from d left join cash_counts cc on cc.date = d.date
+    )
+    select *, round(opening + cash_sales - till_out, 2) as expected,
+           round(counted - (opening + cash_sales - till_out), 2) as gap
+    from x
+    order by date desc
   `;
+}
+
+type TillExpense = { id: number; date: string; amount: number; description: string; by: string | null };
+const tillExpenses = (from: string, to: string) => sql<TillExpense[]>`
+  select t.id, t.date, t.amount, t.description, u.name as by
+  from till_expenses t left join users u on u.id = t.created_by
+  where t.date between ${from} and ${to} order by t.date desc, t.id desc
+`;
+
+/** The till: today's till expenses, and the float the day opened with (the default to leave for tomorrow). */
+export async function getTillDay() {
+  await requireUser();
+  const day = today();
+  const [expenses, [{ opening }]] = await Promise.all([
+    tillExpenses(day, day),
+    sql<{ opening: number }[]>`select coalesce((select opening from cash_counts where date = ${day}), ${openingFloat(day)}) as opening`,
+  ]);
+  return { expenses, opening };
+}
+
+/** Admin: the month's till expenses, for the Expenses page. */
+export async function getTillExpenses(month: string) {
+  await requireAdmin();
+  const { from, to } = monthRange(month);
+  return tillExpenses(from, to);
 }
 
 export async function getCash(month: string) {
@@ -773,8 +820,11 @@ export async function getCash(month: string) {
     from cash_movements where date between ${from} and ${to}
     order by date desc, id desc
   `;
-  const days = await cashDays(from, to);
-  return { movements, days };
+  const [days, [standard]] = await Promise.all([
+    cashDays(from, to),
+    sql<{ value: string }[]>`select value from settings where key = 'standard_float'`,
+  ]);
+  return { movements, days, standardFloat: standard ? Number(standard.value) : null };
 }
 
 /* ── admin: what needs the manager ────────────────────────────────── */
@@ -806,11 +856,11 @@ export async function attentionUnchecked() {
     cashDaysUnchecked(new Date(Date.parse(now) - 7 * 86_400_000).toISOString().slice(0, 10), new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10)),
   ]);
   const uncounted = till.filter((d) => d.counted == null && d.cash_sales > 0);
-  const short = till.filter((d) => d.counted != null && d.counted - d.cash_sales < -0.005);
+  const short = till.filter((d) => d.gap != null && d.gap < -0.005);
   return {
     ...r,
     uncounted: uncounted.map((d) => d.date),
-    short: { days: short.length, amount: short.reduce((s, d) => s + d.counted! - d.cash_sales, 0) },
+    short: { days: short.length, amount: short.reduce((s, d) => s + d.gap!, 0) },
   };
 }
 

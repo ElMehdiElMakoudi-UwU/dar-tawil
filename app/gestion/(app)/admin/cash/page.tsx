@@ -4,7 +4,7 @@ import { dayLabel, mad, parseMonth, today } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
 import { getCash } from "@/lib/gestion/queries";
-import { createMovement, deleteMovement } from "../../../actions";
+import { createMovement, deleteMovement, saveOpening, saveStandardFloat } from "../../../actions";
 import { ActionButton, ActionForm, Submit } from "../../../_components/forms";
 import { Empty, Field, MonthNav, PageHeader, Section, Select, Stat } from "../../../_components/ui";
 
@@ -15,12 +15,12 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function CashPage({ searchParams }: PageProps<"/gestion/admin/cash">) {
   await requireAdmin();
   const month = parseMonth((await searchParams).month);
-  const [{ movements, days }, lang, t] = await Promise.all([getCash(month), getLang(), getT()]);
+  const [{ movements, days, standardFloat }, lang, t] = await Promise.all([getCash(month), getLang(), getT()]);
 
   const net = (account: "cash" | "bank") =>
     movements.filter((m) => m.account === account).reduce((s, m) => s + (m.direction === "in" ? m.amount : -m.amount), 0);
   const counted = days.filter((d) => d.counted != null);
-  const gap = counted.reduce((s, d) => s + (d.counted! - d.cash_sales), 0);
+  const gap = counted.reduce((s, d) => s + d.gap!, 0);
 
   return (
     <>
@@ -40,24 +40,52 @@ export default async function CashPage({ searchParams }: PageProps<"/gestion/adm
       </div>
 
       <Section title={t.cash.counts}>
+        <ActionForm action={saveStandardFloat} keep className="g-card mb-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label={t.cash.standardFloat}>
+              <input className="g-input" name="standard_float" inputMode="decimal" defaultValue={standardFloat ?? ""} />
+            </Field>
+            <Submit>{t.cash.saveStandardFloat}</Submit>
+          </div>
+          <p className="g-muted mt-2 text-xs">{t.cash.standardFloatHint}</p>
+        </ActionForm>
         {days.length > 0 && (
           <div className="g-table-wrap">
             <table className="g-table">
               <thead>
                 <tr>
                   <th>{t.cash.day}</th>
+                  <th className="num">{t.cash.opening}</th>
                   <th className="num">{t.cash.cashSales}</th>
+                  <th className="num">{t.cash.tillOut}</th>
+                  <th className="num">{t.cash.expected}</th>
                   <th className="num">{t.cash.counted}</th>
                   <th className="num">{t.cash.difference}</th>
+                  <th className="num">{t.cash.floatLeft}</th>
+                  <th className="num">{t.cash.handed}</th>
                   <th>{t.common.notes}</th>
                 </tr>
               </thead>
               <tbody>
                 {days.map((d) => {
-                  const diff = d.counted == null ? null : d.counted - d.cash_sales;
+                  const diff = d.gap;
                   return (
                     <tr key={d.date}>
                       <td>{dayLabel(d.date, lang)}</td>
+                      <td className="num">
+                        {d.counted == null ? (
+                          mad(d.opening)
+                        ) : (
+                          <details>
+                            <summary className="cursor-pointer" title={t.cash.editOpening}>{mad(d.opening)}</summary>
+                            <ActionForm action={saveOpening} keep className="mt-1 flex gap-1">
+                              <input type="hidden" name="date" value={d.date} />
+                              <input className="g-input w-24" name="opening" inputMode="decimal" defaultValue={d.opening} aria-label={t.cash.editOpening} required />
+                              <Submit>{t.common.save}</Submit>
+                            </ActionForm>
+                          </details>
+                        )}
+                      </td>
                       <td className="num">
                         {mad(d.cash_sales)}
                         {d.by && d.by.length > 1 && (
@@ -67,10 +95,14 @@ export default async function CashPage({ searchParams }: PageProps<"/gestion/adm
                         )}
                         {d.by?.length === 1 && d.by[0].name && <div className="g-muted text-xs">{d.by[0].name}</div>}
                       </td>
+                      <td className="num">{d.till_out ? `−${mad(d.till_out)}` : "—"}</td>
+                      <td className="num">{mad(d.expected)}</td>
                       <td className="num">{d.counted == null ? <span className="g-muted">{t.cash.notCounted}</span> : mad(d.counted)}</td>
                       <td className={`num font-medium ${diff != null && diff < 0 ? "g-neg" : ""}`}>
                         {diff == null ? "—" : Math.abs(diff) < 0.005 ? t.cash.matches : `${diff > 0 ? "+" : ""}${mad(diff)}`}
                       </td>
+                      <td className="num">{d.float_left == null ? "—" : mad(d.float_left)}</td>
+                      <td className="num">{d.counted == null || d.float_left == null ? "—" : mad(d.counted - d.float_left)}</td>
                       <td className="g-muted">{d.notes ?? ""}</td>
                     </tr>
                   );

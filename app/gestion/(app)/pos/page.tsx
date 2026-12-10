@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/gestion/auth";
 import { today } from "@/lib/gestion/format";
-import { getCustomers, getDiscountsByCustomer, getLists, getProducts } from "@/lib/gestion/queries";
+import { getCustomers, getDiscountsByCustomer, getLists, getProducts, getTillDay } from "@/lib/gestion/queries";
 import { getT } from "@/lib/gestion/lang";
 import { Empty } from "../../_components/ui";
 import { Till } from "./till";
@@ -13,8 +13,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PosPage() {
   const user = await requireUser();
   const t = await getT();
-  const [products, customers, lists, discounts] = await Promise.all([
-    getProducts({ activeOnly: true }), getCustomers(), getLists(), getDiscountsByCustomer(),
+  const [products, customers, lists, discounts, tillDay] = await Promise.all([
+    getProducts({ activeOnly: true }), getCustomers(), getLists(), getDiscountsByCustomer(), getTillDay(),
   ]);
   // Counter sales are "Shop" when that channel exists; otherwise the first one.
   const channel = lists.channel.find((c) => /shop|boutique|store|magasin|متجر|محل/i.test(c)) ?? lists.channel[0] ?? "";
@@ -31,6 +31,7 @@ export default async function PosPage() {
       channel={channel}
       cashPayment={cash}
       today={today()}
+      tillDay={tillDay}
       canBackdate={user.role === "admin"}
     />
   ) : (

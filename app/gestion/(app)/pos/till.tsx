@@ -3,8 +3,8 @@
 import { startTransition, useActionState, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { longDayLabel, mad, qty as fmtQty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
-import { createSale, quickCustomer, saveCount } from "../../actions";
-import { Message } from "../../_components/forms";
+import { addTillExpense, createSale, deleteTillExpense, quickCustomer, saveCount } from "../../actions";
+import { ActionButton, ActionForm, Message, Submit } from "../../_components/forms";
 import { useLang, useT } from "../../_components/i18n";
 
 type Product = {
@@ -58,6 +58,7 @@ export function Till({
   channel,
   cashPayment,
   today,
+  tillDay,
   canBackdate = false,
 }: {
   products: Product[];
@@ -66,6 +67,8 @@ export function Till({
   /** The payment name the cash register report counts as cash. */
   cashPayment: string;
   today: string;
+  /** Today's till expenses, and the float the day opened with. */
+  tillDay: TillDay;
   /** Admins can record a sale on an earlier day, for sales that weren't keyed in on the day. */
   canBackdate?: boolean;
 }) {
@@ -80,6 +83,7 @@ export function Till({
   const [customer, setCustomer] = useState("");
   const [picking, setPicking] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [spending, setSpending] = useState(false);
   // Customers created here since the page loaded, until the server list catches up.
   const [added, setAdded] = useState<Customer[]>([]);
   const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.name === a.name))];
@@ -332,7 +336,10 @@ export function Till({
       <section aria-label={t.pos.basket} className="g-till-basket">
         <div className="g-till-basket-head">
           <h2 className="text-lg">{t.pos.basket}</h2>
-          <button type="button" className="g-btn g-btn-ghost g-btn-sm ms-auto" onClick={() => setClosing(true)}>
+          <button type="button" className="g-btn g-btn-ghost g-btn-sm ms-auto" onClick={() => setSpending(true)}>
+            {t.cash.tillExpense}
+          </button>
+          <button type="button" className="g-btn g-btn-ghost g-btn-sm" onClick={() => setClosing(true)}>
             {t.cash.closeTill}
           </button>
           {lines.length > 0 && (
@@ -668,7 +675,8 @@ export function Till({
         )}
       </section>
 
-      {closing && <CloseTill day={backdated ? saleDate : today} onClose={() => setClosing(false)} />}
+      {closing && <CloseTill day={backdated ? saleDate : today} floatDefault={tillDay.opening} onClose={() => setClosing(false)} />}
+      {spending && <TillExpenses expenses={tillDay.expenses} onClose={() => setSpending(false)} />}
 
       {picking && (
         <CustomerPicker
@@ -692,8 +700,65 @@ export function Till({
   );
 }
 
+type TillDay = { opening: number; expenses: { id: number; amount: number; description: string; by: string | null }[] };
+
+/** Cash paid out of the till today: logged here so the close expects less in the drawer. */
+function TillExpenses({ expenses, onClose }: { expenses: TillDay["expenses"]; onClose: () => void }) {
+  const t = useT();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="g-sheet-wrap" onMouseDown={onClose}>
+      <div className="g-sheet" role="dialog" aria-modal aria-label={t.cash.tillExpense} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg">{t.cash.tillExpense}</h2>
+          <button type="button" className="g-btn g-btn-ghost g-till-step" onClick={onClose} aria-label={t.nav.close}>
+            ×
+          </button>
+        </div>
+        <ActionForm action={addTillExpense} className="space-y-3">
+          <label className="block">
+            <span className="g-label">{t.common.amountMad}</span>
+            <input className="g-input" name="amount" inputMode="decimal" required autoFocus />
+          </label>
+          <label className="block">
+            <span className="g-label">{t.cash.tillExpenseWhat}</span>
+            <input className="g-input" name="description" required />
+          </label>
+          <p className="g-muted text-xs">{t.cash.tillExpenseHint}</p>
+          <Submit>{t.cash.addTillExpense}</Submit>
+        </ActionForm>
+        <h3 className="mt-2 text-sm font-medium">{t.cash.tillExpensesToday}</h3>
+        {expenses.length ? (
+          <ul className="space-y-1 text-sm">
+            {expenses.map((e) => (
+              <li key={e.id} className="flex items-center gap-3">
+                <span className="flex-1">
+                  {e.description}
+                  {e.by && <span className="g-muted text-xs"> · {e.by}</span>}
+                </span>
+                <span className="tabular-nums">{mad(e.amount)}</span>
+                <ActionButton action={deleteTillExpense} fields={{ id: e.id }} confirm={t.cash.confirmDeleteTillExpense} className="g-link-danger">
+                  {t.common.delete}
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="g-muted text-sm">{t.cash.noTillExpense}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** End-of-day cash count, asked to be confirmed before it is saved (saveCount). */
-function CloseTill({ day, onClose }: { day: string; onClose: () => void }) {
+function CloseTill({ day, floatDefault, onClose }: { day: string; floatDefault: number; onClose: () => void }) {
   const t = useT();
   const lang = useLang();
   const [state, run, pending] = useActionState(saveCount, undefined);
@@ -728,7 +793,8 @@ function CloseTill({ day, onClose }: { day: string; onClose: () => void }) {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
               const amount = mad(num(String(fd.get("counted") ?? "")));
-              if (!window.confirm(fill(t.cash.confirmClose, { date: longDayLabel(day, lang), amount }))) return;
+              const float = mad(num(String(fd.get("float_left") ?? "")));
+              if (!window.confirm(fill(t.cash.confirmClose, { date: longDayLabel(day, lang), amount, float }))) return;
               startTransition(() => run(fd));
             }}
           >
@@ -736,6 +802,10 @@ function CloseTill({ day, onClose }: { day: string; onClose: () => void }) {
             <label className="block">
               <span className="g-label">{t.cash.countedLabel}</span>
               <input className="g-input" name="counted" inputMode="decimal" required autoFocus />
+            </label>
+            <label className="block">
+              <span className="g-label">{t.cash.floatLeftLabel}</span>
+              <input className="g-input" name="float_left" inputMode="decimal" required defaultValue={floatDefault || ""} />
             </label>
             <label className="block">
               <span className="g-label">{t.common.notes}</span>
