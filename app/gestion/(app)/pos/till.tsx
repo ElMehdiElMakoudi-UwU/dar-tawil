@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { longDayLabel, mad, qty as fmtQty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
+import { dealTotal } from "@/lib/deals";
 import { addTillExpense, createSale, deleteTillExpense, quickCustomer, saveCount } from "../../actions";
 import { ActionButton, ActionForm, Message, Submit } from "../../_components/forms";
 import { useLang, useT } from "../../_components/i18n";
@@ -40,6 +41,15 @@ type Customer = { name: string; phone: string | null; unpaid: number; discounts?
 type Mode = "cash" | "account";
 
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
+
+// The website's tablet offer (catalog deals): 1 for 130, 2 for 250, 4 for 480, flavours mixed.
+// shortcut: till products aren't linked to catalog packs, so it's copied here and matched by name; link them if offers start changing.
+const TABLET = { match: /tablet|tablette|لوح/i, unit: 130, deals: [{ qty: 2, price: 250 }, { qty: 4, price: 480 }] };
+/** Discount % that brings n tablets at 130 down to the best mix of packs; 6 decimals so totals land exactly. */
+function tabletOfferPct(n: number) {
+  const list = Math.floor(n) * TABLET.unit;
+  return list ? Math.round((1 - dealTotal(Math.floor(n), TABLET.unit, TABLET.deals) / list) * 1e8) / 1e6 : 0;
+}
 // Filter keys, not labels: a real category could be called "All".
 const ALL = "\u0000all";
 const OTHER = "\u0000other";
@@ -127,7 +137,15 @@ export function Till({
       (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)),
   );
 
-  const lineTotal = (l: Line) => num(l.qty) * num(l.unitPrice) * (1 - num(l.discount) / 100);
+  // A tablet line at its list price, sold by the piece, counts toward the offer.
+  const inOffer = (l: Line) => {
+    const p = byId.get(l.productId);
+    return !!p && !l.variant && !l.alt && num(l.unitPrice) === TABLET.unit && TABLET.match.test(`${p.name} ${p.category ?? ""}`);
+  };
+  const offerPct = tabletOfferPct(lines.filter(inOffer).reduce((s, l) => s + num(l.qty), 0));
+  /** A discount typed by hand (or the customer's own) wins; an empty field takes the offer. */
+  const discountOf = (l: Line) => (l.discount.trim() ? num(l.discount) : inOffer(l) ? offerPct : 0);
+  const lineTotal = (l: Line) => num(l.qty) * num(l.unitPrice) * (1 - discountOf(l) / 100);
   const total = lines.reduce((s, l) => s + lineTotal(l), 0);
   /** How much of the product's stock a line uses, in its stock unit. */
   const stockUsed = (l: Line) => {
@@ -223,7 +241,7 @@ export function Till({
       "lines",
       JSON.stringify(
         lines.map((l) => ({
-          productId: l.productId, variant: l.variant || null, qty: num(l.qty), unitPrice: num(l.unitPrice), discount: num(l.discount), alt: l.alt,
+          productId: l.productId, variant: l.variant || null, qty: num(l.qty), unitPrice: num(l.unitPrice), discount: discountOf(l), alt: l.alt,
         })),
       ),
     );
@@ -433,7 +451,7 @@ export function Till({
                             {mad(num(l.unitPrice))}
                             {unitOf(l, p) !== "U" && ` /${unitOf(l, p)}`}
                           </span>
-                          {num(l.discount) > 0 && ` −${num(l.discount)}%`} ·{" "}
+                          {discountOf(l) > 0 && ` −${fmtQty(discountOf(l))}%`} ·{" "}
                           <span className="underline decoration-dotted">{editing ? t.pos.done : changed ? t.pos.edited : t.pos.editPrice}</span>
                         </span>
                       </button>
