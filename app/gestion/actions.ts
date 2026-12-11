@@ -19,6 +19,7 @@ import { chargeKinds, chargePeriods } from "@/lib/gestion/charges";
 import { openingCost } from "@/lib/gestion/packaging";
 import { adminRecipientsUnchecked, businessKeys, getPackagingMonth, openingFloat, orderStatuses } from "@/lib/gestion/queries";
 import { insertSale, linesTotal, parseLines } from "@/lib/gestion/sale-lines";
+import { parseDeals } from "@/lib/deals";
 
 /*
  * Every action re-checks the role itself: server actions are public HTTP
@@ -638,6 +639,8 @@ export async function saveProduct(_: FormState, fd: FormData): Promise<FormState
   const user = await requireAdmin();
   const result = await handle(async (t) => {
     const productId = Number(fd.get("id")) || null;
+    const deals = parseDeals(String(fd.get("deals") ?? ""));
+    if (!deals) throw new InputError("deals");
     const values = {
       sku: text(fd, "sku", { required: true, label: t.field.sku })!.toUpperCase(),
       name: text(fd, "name", { required: true, label: t.field.name })!,
@@ -649,6 +652,7 @@ export async function saveProduct(_: FormState, fd: FormData): Promise<FormState
       reorder_level: number(fd, "reorder_level", { min: 0, label: t.field.reorderLevel }) ?? 0,
       active: productId ? checked(fd, "active") : true,
       ...altUnit(fd, t),
+      deals: sql.json(deals),
     };
     const variants = productVariants(fd);
     await sql.begin(async (tx) => {

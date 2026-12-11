@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { readDeals } from "@/lib/deals";
 import { requireUser } from "@/lib/gestion/auth";
 import { today } from "@/lib/gestion/format";
 import { getCustomers, getDiscountsByCustomer, getLists, getProducts, getTillDay } from "@/lib/gestion/queries";
@@ -26,7 +27,7 @@ export default async function PosPage() {
   return products.length ? (
     <Till
       // Only what the till needs: no costs are sent to the browser.
-      products={products.map(({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants }) => ({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants }))}
+      products={products.map(({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants, deals }) => ({ id, sku, name, category, price, in_stock, unit, alt_unit, alt_factor, alt_price, variants, deals: readDeals(deals) }))}
       customers={customers.map((c) => ({ name: c.name, phone: c.phone, unpaid: Number(c.unpaid) || 0, discounts: discounts[c.id] }))}
       channel={channel}
       cashPayment={cash}

@@ -431,6 +431,7 @@ const fr = {
     altFactor: "Stock utilisé par 1 de ces unités",
     altFactorPh: "en unités de stock, ex. 0.012",
     altPrice: "Prix par deuxième unité (MAD)",
+    dealsHint: "Ex. « 2=250, 4=480 » : la caisse applique la remise toute seule. Elle compte ensemble les produits de la même catégorie au même prix avec les mêmes offres (ex. tous les parfums de tablette). Vide : pas d’offre.",
     variantsLegend:
       "Vendu en plusieurs tailles ? (facultatif) — ex. chocolat enrobé stocké en kg : Petit 5 dh 0.020, Moyen 6 dh 0.025, Grand 7 dh 0.030. Les variantes partagent le stock et le coût d’achat au kg ; chacune sort du stock selon son poids. La caisse affiche un bouton par variante.",
     variantLabel: "Nom de la variante",
@@ -1902,6 +1903,7 @@ const ar: Dict = {
     altFactor: "المخزون الذي تستهلكه وحدة واحدة منها",
     altFactorPh: "بوحدات المخزون، مثلًا 0.012",
     altPrice: "الثمن لكل وحدة ثانية (درهم)",
+    dealsHint: "مثلاً « 2=250, 4=480 »: الصندوق يطبّق التخفيض تلقائياً، ويحسب معاً منتجات نفس الفئة بنفس الثمن ونفس العروض (مثلاً كل نكهات الألواح). فارغ: لا عرض.",
     variantsLegend:
       "يُباع بعدة أحجام؟ (اختياري) — مثلًا الشوكولاتة المغلّفة المخزّنة بالكيلو: صغير 5 دراهم 0.020، متوسط 6 دراهم 0.025، كبير 7 دراهم 0.030. الأنواع تتقاسم المخزون وثمن الشراء للكيلو؛ وكل نوع يخرج من المخزون حسب وزنه. الصندوق يعرض زرًّا لكل نوع.",
     variantLabel: "اسم النوع",

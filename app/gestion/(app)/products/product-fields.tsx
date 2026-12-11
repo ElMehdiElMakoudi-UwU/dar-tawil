@@ -1,4 +1,5 @@
 import { getT } from "@/lib/gestion/lang";
+import { formatDeals, readDeals } from "@/lib/deals";
 import { Field, Select } from "../../_components/ui";
 import { VariantRows } from "./variant-rows";
 
@@ -7,6 +8,7 @@ type P = {
   price?: number; opening_stock?: number; reorder_level?: number; active?: boolean;
   alt_unit?: string | null; alt_factor?: number | null; alt_price?: number | null;
   variants?: { label: string; price: number; weight: number }[];
+  deals?: unknown;
 };
 
 /** Shared by "add product" and the edit page. */
@@ -53,6 +55,12 @@ export async function ProductFields({ p = {}, categories }: { p?: P; categories:
           <input className="g-input" name="alt_price" inputMode="decimal" defaultValue={p.alt_price ?? ""} />
         </Field>
       </fieldset>
+      <div className="border-t border-[var(--g-line)] pt-4 sm:col-span-2 lg:col-span-4">
+        <Field label={t.catalog.deals} className="w-full sm:w-72">
+          <input className="g-input" name="deals" defaultValue={formatDeals(readDeals(p.deals))} placeholder="2=250, 4=480" dir="ltr" />
+        </Field>
+        <p className="g-muted mt-1.5 text-sm">{t.products.dealsHint}</p>
+      </div>
       <fieldset className="border-t border-[var(--g-line)] pt-4 sm:col-span-2 lg:col-span-4">
         <legend className="g-muted pe-2 text-sm">{t.products.variantsLegend}</legend>
         <VariantRows variants={p.variants ?? []} unit={p.unit ?? "kg"} unitCost={Number(p.unit_cost ?? 0)} />

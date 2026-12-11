@@ -1,4 +1,5 @@
 import "server-only";
+import type { Deal } from "@/lib/deals";
 import type { Lang } from "./i18n";
 import { requireAdmin, requireUser } from "./auth";
 import { sql } from "./db";
@@ -57,13 +58,15 @@ export type StaffProduct = {
   price: number; in_stock: number; reorder_level: number; active: boolean;
   alt_unit: string | null; alt_factor: number | null; alt_price: number | null;
   variants: Variant[];
+  /** Quantity offers the till applies as a discount (lib/deals.ts). */
+  deals: Deal[];
 };
 
 export async function getProducts({ activeOnly = false } = {}) {
   await requireUser();
   return sql<StaffProduct[]>`
     select p.id, p.sku, p.name, p.category, p.unit, p.price, p.reorder_level, p.active,
-           p.alt_unit, p.alt_factor, p.alt_price, ${variantsCol},
+           p.alt_unit, p.alt_factor, p.alt_price, p.deals, ${variantsCol},
            ${inStock} as in_stock
     from products p ${stockJoin}
     where ${activeOnly ? sql`p.active` : sql`true`}
@@ -80,7 +83,7 @@ export async function getProductsAdmin() {
   await requireAdmin();
   return sql<AdminProduct[]>`
     select p.id, p.sku, p.name, p.category, p.unit, p.price, p.unit_cost, p.opening_stock, p.reorder_level, p.active,
-           p.alt_unit, p.alt_factor, p.alt_price, ${variantsCol},
+           p.alt_unit, p.alt_factor, p.alt_price, p.deals, ${variantsCol},
            coalesce(pu.q, 0) as purchased, coalesce(s.q, 0) as sold,
            ${inStock} as in_stock,
            ${inStock} * p.unit_cost as stock_value,
@@ -95,9 +98,9 @@ export async function getProductAdmin(id: number) {
   const [p] = await sql<{
     id: number; sku: string; name: string; category: string | null; unit: string; unit_cost: number;
     price: number; opening_stock: number; reorder_level: number; active: boolean;
-    alt_unit: string | null; alt_factor: number | null; alt_price: number | null; variants: Variant[];
+    alt_unit: string | null; alt_factor: number | null; alt_price: number | null; variants: Variant[]; deals: Deal[];
   }[]>`
-    select id, sku, name, category, unit, unit_cost, price, opening_stock, reorder_level, active, alt_unit, alt_factor, alt_price,
+    select id, sku, name, category, unit, unit_cost, price, opening_stock, reorder_level, active, alt_unit, alt_factor, alt_price, deals,
            ${variantsCol}
     from products p where id = ${id}
   `;

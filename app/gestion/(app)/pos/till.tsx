@@ -3,7 +3,7 @@
 import { startTransition, useActionState, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { longDayLabel, mad, qty as fmtQty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
-import { dealTotal } from "@/lib/deals";
+import { dealTotal, formatDeals, type Deal } from "@/lib/deals";
 import { addTillExpense, createSale, deleteTillExpense, quickCustomer, saveCount } from "../../actions";
 import { ActionButton, ActionForm, Message, Submit } from "../../_components/forms";
 import { useLang, useT } from "../../_components/i18n";
@@ -12,6 +12,8 @@ type Product = {
   id: number; sku: string; name: string; category: string | null; price: number; in_stock: number; unit: string;
   alt_unit: string | null; alt_factor: number | null; alt_price: number | null;
   variants: Variant[];
+  /** Quantity offers, set on the product page: applied as a line discount. */
+  deals: Deal[];
 };
 /** weight: how much stock one piece uses, in the product's stock unit. */
 type Variant = { label: string; price: number; weight: number };
@@ -42,13 +44,10 @@ type Mode = "cash" | "account";
 
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
 
-// The website's tablet offer (catalog deals): 1 for 130, 2 for 250, 4 for 480, flavours mixed.
-// shortcut: till products aren't linked to catalog packs, so it's copied here and matched by name; link them if offers start changing.
-const TABLET = { match: /tablet|tablette|لوح/i, unit: 130, deals: [{ qty: 2, price: 250 }, { qty: 4, price: 480 }] };
-/** Discount % that brings n tablets at 130 down to the best mix of packs; 6 decimals so totals land exactly. */
-function tabletOfferPct(n: number) {
-  const list = Math.floor(n) * TABLET.unit;
-  return list ? Math.round((1 - dealTotal(Math.floor(n), TABLET.unit, TABLET.deals) / list) * 1e8) / 1e6 : 0;
+/** Discount % that brings n pieces at `unit` down to the best mix of offers; 6 decimals so totals land exactly. */
+function dealPct(n: number, unit: number, deals: readonly Deal[]) {
+  const list = Math.floor(n) * unit;
+  return list ? Math.round((1 - dealTotal(Math.floor(n), unit, deals) / list) * 1e8) / 1e6 : 0;
 }
 // Filter keys, not labels: a real category could be called "All".
 const ALL = "\u0000all";
@@ -137,14 +136,24 @@ export function Till({
       (!q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)),
   );
 
-  // A tablet line at its list price, sold by the piece, counts toward the offer.
-  const inOffer = (l: Line) => {
+  /**
+   * Which offer a line counts toward: a product with offers, sold by the piece at its list price.
+   * Products of one category with the same price and offers count together (every tablet flavour).
+   */
+  const dealGroup = (l: Line) => {
     const p = byId.get(l.productId);
-    return !!p && !l.variant && !l.alt && num(l.unitPrice) === TABLET.unit && TABLET.match.test(`${p.name} ${p.category ?? ""}`);
+    if (!p?.deals.length || l.variant || l.alt || num(l.unitPrice) !== p.price) return null;
+    return `${p.category ?? ""}|${p.price}|${formatDeals(p.deals)}`;
   };
-  const offerPct = tabletOfferPct(lines.filter(inOffer).reduce((s, l) => s + num(l.qty), 0));
+  const dealPcts = new Map<string, number>();
+  for (const g of new Set(lines.map(dealGroup))) {
+    if (!g) continue;
+    const inGroup = lines.filter((l) => dealGroup(l) === g);
+    const p = byId.get(inGroup[0].productId)!;
+    dealPcts.set(g, dealPct(inGroup.reduce((s, l) => s + num(l.qty), 0), p.price, p.deals));
+  }
   /** A discount typed by hand (or the customer's own) wins; an empty field takes the offer. */
-  const discountOf = (l: Line) => (l.discount.trim() ? num(l.discount) : inOffer(l) ? offerPct : 0);
+  const discountOf = (l: Line) => (l.discount.trim() ? num(l.discount) : (dealPcts.get(dealGroup(l) ?? "") ?? 0));
   const lineTotal = (l: Line) => num(l.qty) * num(l.unitPrice) * (1 - discountOf(l) / 100);
   const total = lines.reduce((s, l) => s + lineTotal(l), 0);
   /** How much of the product's stock a line uses, in its stock unit. */
