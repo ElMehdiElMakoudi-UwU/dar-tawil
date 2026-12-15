@@ -3,6 +3,7 @@ import { Amiri, Great_Vibes, IBM_Plex_Sans_Arabic, Jost, Marcellus } from "next/
 import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
 import { Intro } from "@/components/intro";
+import { MetaPixel } from "@/components/meta-pixel";
 import { ArchClipDefs } from "@/components/ornament";
 import { Motion } from "@/components/motion";
 import { RevealOnScroll } from "@/components/reveal";
@@ -130,6 +131,7 @@ export default async function RootLayout({
         <RevealOnScroll />
         <Motion />
         <ServiceWorker />
+        <MetaPixel />
       </body>
     </html>
   );

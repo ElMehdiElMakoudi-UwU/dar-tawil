@@ -12,6 +12,7 @@ import {
 } from "react";
 import { dealTotal, type Deal } from "@/lib/deals";
 import { whatsappLink } from "@/lib/site";
+import { track } from "@/components/meta-pixel";
 
 export type CartItem = {
   /** The variant id: one line per pack size. */
@@ -363,6 +364,7 @@ function CartDrawer({
               ) : null}
               <a
                 href={whatsappLink(composeOrder(labels, items))}
+                onClick={() => track("Lead")}
                 target="_blank"
                 rel="noreferrer"
                 className="cta-primary cta-sheen group/cta relative mt-5 flex min-h-12 w-full items-center justify-center gap-2 overflow-hidden bg-or px-5 text-[0.78rem] font-medium uppercase tracking-[0.18em] text-noir transition-colors duration-300 hover:bg-or-clair"
