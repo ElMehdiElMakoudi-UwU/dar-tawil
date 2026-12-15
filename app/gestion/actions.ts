@@ -161,9 +161,19 @@ export async function createSale(_: FormState, fd: FormData): Promise<FormState>
     const f = saleFields(fd, t, user.role);
     // Put on a customer's account: the debt has to belong to someone.
     if (!f.paid && !f.customerName) throw new InputError("customerForCredit");
+    // A walk-in's haggled amount off the whole ticket, folded into every line's discount
+    // so totals, profit and exports stay right; the journal keeps the amount itself.
+    const subtotal = round2(linesTotal(f.lines));
+    const rebate = round2(number(fd, "rebate", { min: 0, label: t.pos.rebate }) ?? 0);
+    if (rebate > 0 && rebate >= subtotal) throw new InputError("rebateOverTotal", { amount: mad(subtotal) });
+    if (rebate > 0) {
+      const keep = 1 - rebate / subtotal;
+      for (const l of f.lines) l.discount = Math.round((100 - (100 - l.discount) * keep) * 1e6) / 1e6;
+    }
     orderNo = await sql.begin(async (tx) => {
       const no = await insertSale(tx, { ...f, customerId: await customerId(tx, f.customerName), userId: user.id });
       if (f.day !== today()) await audit(tx, user.id, "sale_backdated", no, { date: f.day, total: round2(linesTotal(f.lines)) });
+      if (rebate > 0) await audit(tx, user.id, "sale_discounted", no, { subtotal, amount: rebate, total: round2(subtotal - rebate) });
       return no;
     });
     refresh();

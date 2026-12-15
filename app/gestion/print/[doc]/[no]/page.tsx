@@ -70,6 +70,8 @@ function Receipt({ sale, b, given }: { sale: Sale; b: Business; given: number })
   const isCash = !!sale.payment && /cash|esp[eè]ce|نقد/i.test(sale.payment) && !/delivery|livraison/i.test(sale.payment);
   const showChange = !isReturn && sale.paid && isCash && given >= total - 0.005;
   const onAccount = !isReturn && !sale.paid && !sale.payment;
+  // The haggled remise sits inside every line's discount; show the lines without it, then the remise once.
+  const keep = sale.rebate && !isReturn ? 1 - sale.rebate.amount / sale.rebate.subtotal : 1;
   return (
     <article className="p-sheet">
       <header className="p-center">
@@ -104,15 +106,21 @@ function Receipt({ sale, b, given }: { sale: Sale; b: Business; given: number })
               <span>
                 {qty(Math.abs(l.qty))}
                 {l.unit !== "U" && ` ${l.unit}`} × {mad(l.unit_price)}
-                {l.discount_pct > 0 && ` −${qty(l.discount_pct)}%`}
+                {l.discount_pct / 100 > 1 - keep + 1e-6 && ` −${qty(100 - (100 - l.discount_pct) / keep)}%`}
               </span>
-              <span className="p-amount">{mad(Math.abs(l.total))}</span>
+              <span className="p-amount">{mad(Math.abs(l.total) / keep)}</span>
             </p>
           </li>
         ))}
       </ul>
       <hr />
       <p className="p-small">{sale.lines.length} article{sale.lines.length > 1 ? "s" : ""}</p>
+      {keep < 1 && (
+        <>
+          <p className="p-row"><span>Sous-total</span><span>{mad(sale.rebate!.subtotal)}</span></p>
+          <p className="p-row"><span>Remise</span><span>−{mad(sale.rebate!.amount)}</span></p>
+        </>
+      )}
       <p className="p-row p-total">
         <span>{isReturn ? "REMBOURSÉ" : "TOTAL"}</span>
         <span>{mad(total)} MAD</span>

@@ -229,6 +229,8 @@ export type Sale = {
   ice: string | null; address: string | null; channel: string | null; payment: string | null; paid: boolean;
   created_by: string | null; created_by_id: number | null; created_at: Date;
   lines: SaleLine[]; total: number; received: number; owed: number;
+  /** Dirhams haggled off the whole ticket at the till, already inside the lines' discounts. */
+  rebate: { subtotal: number; amount: number } | null;
   payments: { id: number; date: string; amount: number; payment: string | null; by: string | null }[];
   /** Credit notes made against this sale. */
   returns: { no: string; date: string; total: number }[];
@@ -263,7 +265,7 @@ export async function getSale(no: string): Promise<Sale | null> {
   if (!lines.length) return null;
   const first = lines[0];
 
-  const [customer, payments, returns, order, invoice] = await Promise.all([
+  const [customer, payments, returns, order, invoice, rebate] = await Promise.all([
     first.customer_id
       ? sql<{ name: string; phone: string | null; ice: string | null; address: string | null }[]>`
           select name, phone, ice, address from customers where id = ${first.customer_id}`.then((r) => r[0])
@@ -282,6 +284,10 @@ export async function getSale(no: string): Promise<Sale | null> {
     sql<NonNullable<Sale["invoice"]>[]>`
       select no, date, customer_name, customer_ice, customer_address from invoices where order_no = ${no}
     `.then((r) => r[0] ?? null),
+    sql<{ subtotal: number; amount: number }[]>`
+      select (detail->>'subtotal')::float8 as subtotal, (detail->>'amount')::float8 as amount
+      from audit_log where action = 'sale_discounted' and ref = ${no} order by id desc limit 1
+    `.then((r) => r[0] ?? null),
   ]);
 
   const total = lines.reduce((s, l) => s + l.total, 0);
@@ -294,7 +300,7 @@ export async function getSale(no: string): Promise<Sale | null> {
     lines: lines.map(({ id, product_id, sku, product, variant, qty, unit, alt, unit_price, discount_pct, total, returned, cogs }) =>
       ({ id, product_id, sku, product, variant, qty, unit, alt, unit_price, discount_pct, total, returned, ...(admin ? { cogs } : {}) })),
     total, received, owed: paid ? 0 : Math.max(total - received, 0),
-    payments, returns, return_of_no: first.return_of_no, order, invoice,
+    payments, returns, return_of_no: first.return_of_no, order, invoice, rebate,
   };
 }
 

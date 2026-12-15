@@ -26,7 +26,7 @@ type Variant = { label: string; price: number; weight: number };
 type Line = { key: string; productId: number; variant: string; qty: string; unitPrice: string; discount: string; alt: boolean };
 const lineKey = (productId: number, variant = "") => `${productId}|${variant}`;
 /** A number being keyed on the on-screen pad: a basket line's field, or the cash given (line ""). */
-type Pad = { line: string; field: "qty" | "unitPrice" | "discount" | "tendered" };
+type Pad = { line: string; field: "qty" | "unitPrice" | "discount" | "tendered" | "rebate" };
 
 /**
  * Which of a product's two units is the countable "piece": the smaller one.
@@ -97,6 +97,8 @@ export function Till({
   const [added, setAdded] = useState<Customer[]>([]);
   const allCustomers = [...customers, ...added.filter((a) => !customers.some((c) => c.name === a.name))];
   const [tendered, setTendered] = useState("");
+  /** Dirhams off the whole ticket, haggled by a walk-in customer. */
+  const [rebate, setRebate] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const ticketRef = useRef<TicketHandle>(null);
   // Remembered on this tablet: print every ticket as soon as the sale is saved.
@@ -155,7 +157,7 @@ export function Till({
   /** A discount typed by hand (or the customer's own) wins; an empty field takes the offer. */
   const discountOf = (l: Line) => (l.discount.trim() ? num(l.discount) : (dealPcts.get(dealGroup(l) ?? "") ?? 0));
   const lineTotal = (l: Line) => num(l.qty) * num(l.unitPrice) * (1 - discountOf(l) / 100);
-  const total = lines.reduce((s, l) => s + lineTotal(l), 0);
+  const subtotal = lines.reduce((s, l) => s + lineTotal(l), 0);
   /** How much of the product's stock a line uses, in its stock unit. */
   const stockUsed = (l: Line) => {
     const p = byId.get(l.productId);
@@ -166,6 +168,9 @@ export function Till({
   };
   const unitOf = (l: Line, p: Product) => (l.variant ? (l.alt ? p.unit : "pc") : l.alt ? p.alt_unit! : p.unit);
   const isCash = mode === "cash";
+  // Walk-ins only: a customer on account has their own negotiated discounts.
+  const rebateAmt = isCash ? num(rebate) : 0;
+  const total = subtotal - rebateAmt;
   const given = num(tendered);
   // Quick amounts for the cash given: the next round notes above the total.
   const notes = [...new Set([10, 50, 100, 200].map((n) => Math.ceil((total + 0.001) / n) * n))].filter((n) => n > total).slice(0, 3);
@@ -180,6 +185,7 @@ export function Till({
       setOpen(null);
       setCustomer("");
       setTendered("");
+      setRebate("");
       setMode("cash");
       setPad(null);
       charged.current = null;
@@ -246,6 +252,7 @@ export function Till({
     fd.set("payment", isCash ? cashPayment : "");
     fd.set("customer", isCash ? "" : customer);
     if (isCash) fd.set("paid", "on");
+    if (rebateAmt > 0) fd.set("rebate", String(rebateAmt));
     fd.set(
       "lines",
       JSON.stringify(
@@ -373,7 +380,7 @@ export function Till({
             <button
               type="button"
               className={`g-btn g-btn-sm ${armed ? "bg-[var(--g-bad)] text-white hover:bg-[var(--g-bad)]" : "g-btn-ghost text-[var(--g-bad)]"}`}
-              onClick={() => (armed ? (setLines([]), setOpen(null), setPad(null), setArmed(false)) : setArmed(true))}
+              onClick={() => (armed ? (setLines([]), setRebate(""), setOpen(null), setPad(null), setArmed(false)) : setArmed(true))}
             >
               {armed ? t.pos.sureClear : t.pos.clear}
             </button>
@@ -560,7 +567,7 @@ export function Till({
                         </label>
                       </div>
                     )}
-                    {pad?.line === l.key && pad.field !== "tendered" && (pad.field === "qty" || editing) && (
+                    {pad?.line === l.key && pad.field !== "tendered" && pad.field !== "rebate" && (pad.field === "qty" || editing) && (
                       <Keypad
                         key={pad.field}
                         value={l[pad.field]}
@@ -637,6 +644,21 @@ export function Till({
 
             {isCash ? (
               <div className="space-y-2">
+                <label className="flex items-center justify-between gap-2 text-sm">
+                  <span className="g-muted">
+                    {t.pos.rebate}
+                    {rebateAmt > 0 && ` · ${t.pos.subtotal} ${mad(subtotal)}`}
+                  </span>
+                  <input
+                    className="g-input w-28 text-end tabular-nums"
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={rebate}
+                    onChange={(e) => setRebate(e.target.value)}
+                    {...padFor("", "rebate")}
+                  />
+                </label>
+                {pad?.field === "rebate" && <Keypad value={rebate} onChange={setRebate} onDone={closePad} />}
                 <div className="flex items-center gap-2">
                   <input
                     className="g-input min-w-0 flex-1 text-lg tabular-nums"
