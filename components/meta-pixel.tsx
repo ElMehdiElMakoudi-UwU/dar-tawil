@@ -20,8 +20,8 @@ declare global {
 }
 
 /** Sends an event to the Meta Pixel; a no-op before it loads or outside production. */
-export function track(event: string) {
-  window.fbq?.("track", event);
+export function track(event: string, params?: Record<string, unknown>) {
+  window.fbq?.("track", event, params);
 }
 
 /**

@@ -118,6 +118,13 @@ export function CartProvider({ labels, children }: { labels: CartLabels; childre
   }, [items, loaded]);
 
   const add = useCallback<CartContextValue["add"]>((item, qty) => {
+    // Outside the state updater, which React may run twice.
+    track("AddToCart", {
+      content_ids: [String(item.id)],
+      content_name: item.size ? `${item.name} (${item.size})` : item.name,
+      content_type: "product",
+      ...(item.price != null && { value: dealTotal(qty, item.price, item.deals ?? []), currency: "MAD" }),
+    });
     setItems((prev) => {
       const existing = prev.find((i) => i.id === item.id);
       if (existing) {
