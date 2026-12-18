@@ -129,6 +129,16 @@ export async function OrdersTable({ rows, isAdmin, byDay = false }: { rows: Sale
                   {first.payment && <div className="g-muted text-xs">{first.payment}</div>}
                 </td>
                 <td className="text-end">
+                  <a
+                    href={`/gestion/print/receipt/${encodeURIComponent(no)}?print=1`}
+                    target="_blank"
+                    rel="noopener"
+                    className="g-btn g-btn-ghost g-btn-sm me-2"
+                    title={t.sale.printReceipt}
+                    aria-label={t.sale.printReceipt}
+                  >
+                    🖨
+                  </a>
                   {first.return_of_no ? null : !paid ? (
                     <ActionButton action={setOrderPaid} fields={{ order_no: no, paid: "true" }}>
                       {t.common.markPaid}
