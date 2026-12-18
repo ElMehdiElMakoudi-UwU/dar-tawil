@@ -11,19 +11,19 @@ type Port = { open(o: { baudRate: number }): Promise<void>; close(): Promise<voi
 type Serial = { getPorts(): Promise<Port[]>; requestPort(): Promise<Port> };
 const serial = () => (globalThis.navigator as Navigator & { serial?: Serial } | undefined)?.serial;
 
-// Kept open between tickets: reconnecting a Bluetooth link takes seconds.
-let opened: Port | null = null;
-
+// Opened per ticket and closed after: a port open in one tab (the till) would block every other tab.
 async function write(port: Port, bytes: Uint8Array) {
-  if (opened !== port) {
-    await port.open({ baudRate: 9600 }); // ignored over Bluetooth, needed by a cable
-    opened = port;
-  }
+  await port.open({ baudRate: 9600 }); // ignored over Bluetooth, needed by a cable
   const w = port.writable!.getWriter();
   try {
     await w.write(bytes);
+    await w.close(); // resolves once everything is sent
+  } catch (e) {
+    await w.abort().catch(() => {});
+    throw e;
   } finally {
     w.releaseLock();
+    await port.close().catch(() => {});
   }
 }
 
@@ -42,14 +42,7 @@ export async function printOnRoll(bytesUrl: string, ask: boolean): Promise<boole
     const res = await fetch(bytesUrl);
     if (!res.ok) throw new Error(`ticket ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
-    try {
-      await write(port, bytes);
-    } catch {
-      // The link dropped (printer off and on again): open it afresh once.
-      opened = null;
-      await port.close().catch(() => {});
-      await write(port, bytes);
-    }
+    await write(port, bytes);
     return true;
   } catch (e) {
     console.error("Roll printer:", e);
