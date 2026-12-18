@@ -1445,7 +1445,7 @@ html[lang="ar"] .g-shell :is(.g-label, .g-table th, h1, h2, .g-side-heading, .g-
   border-radius: 8px;
 }
 .g-ticket iframe {
-  width: 58mm;
+  width: 48mm;
   max-width: 100%;
   border: 0;
   background: #fff;

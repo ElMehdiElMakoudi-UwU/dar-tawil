@@ -44,8 +44,8 @@
    all. Long names and amounts wrap rather than run off the paper. */
 .p-receipt { --p-soft: #000; --p-rule: #000; }
 .p-receipt .p-sheet {
-  width: 58mm;
-  padding: 3mm 5mm 5mm;
+  width: 48mm; /* the RPP200 prints 48 mm of its 58 mm roll; wider gets shrunk to fit */
+  padding: 3mm 0 5mm;
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.3;
@@ -130,7 +130,7 @@
 .p-receipt .p-sheet { page: receipt; }
 .p-invoice .p-sheet { page: invoice; }
 /* The height is set to the ticket's own by ReceiptPage once it has rendered. */
-@page receipt { size: 58mm 200mm; margin: 0; }
+@page receipt { size: 48mm 200mm; margin: 0; }
 @page invoice { size: A4; margin: 12mm; }
 
 /* The root layout's full-height body would add a blank page after a short ticket. */
