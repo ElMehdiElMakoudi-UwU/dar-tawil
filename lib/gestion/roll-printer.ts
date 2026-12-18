@@ -12,19 +12,26 @@ type Serial = { getPorts(): Promise<Port[]>; requestPort(): Promise<Port> };
 const serial = () => (globalThis.navigator as Navigator & { serial?: Serial } | undefined)?.serial;
 
 // Opened per ticket and closed after: a port open in one tab (the till) would block every other tab.
+// The close waits: Windows reports a Bluetooth write done long before the printer has it all,
+// and closing then drops the rest (the ticket stopped after its first line). Calibrated on the RPP200.
+let closing: Promise<void> = Promise.resolve();
+const settle = (bytes: number) => 2000 + bytes * 5;
+
 async function write(port: Port, bytes: Uint8Array) {
+  await closing; // the previous ticket's port, still draining
   await port.open({ baudRate: 9600 }); // ignored over Bluetooth, needed by a cable
   const w = port.writable!.getWriter();
   try {
     await w.write(bytes);
-    await w.close(); // resolves once everything is sent
+    await w.close();
   } catch (e) {
     await w.abort().catch(() => {});
-    throw e;
-  } finally {
     w.releaseLock();
     await port.close().catch(() => {});
+    throw e;
   }
+  w.releaseLock();
+  closing = new Promise<void>((r) => setTimeout(r, settle(bytes.length))).then(() => port.close().catch(() => {}));
 }
 
 /**

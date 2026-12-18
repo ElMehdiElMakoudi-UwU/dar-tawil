@@ -13,7 +13,6 @@ export type Row =
 
 const COLS = 32; // font A on 48 mm printable: 384 dots / 12
 const ESC = 0x1b;
-const GS = 0x1d;
 
 /** Windows-1252, the printer's code page 16: Latin-1 as is, the rest by hand or '?'. */
 const EXTRA: Record<string, number> = { "’": 0x92, "‘": 0x91, "“": 0x93, "”": 0x94, "–": 0x2d, "—": 0x2d, "−": 0x2d, "€": 0x80, "…": 0x85 };
@@ -60,12 +59,13 @@ export function escpos(rows: Row[]): Uint8Array<ArrayBuffer> {
   const b: number[] = [ESC, 0x40, ESC, 0x74, 16]; // reset, code page WPC1252
   const align = (n: 0 | 1) => b.push(ESC, 0x61, n);
   const bold = (on: boolean) => b.push(ESC, 0x45, on ? 1 : 0);
-  const size = (n: number) => b.push(GS, 0x21, n);
+  // ESC ! rather than GS !: the RPP200 printed a stray glyph for GS !. Bit 0x08 bold, 0x10 double height, 0x20 double width.
+  const size = (n: number) => b.push(ESC, 0x21, n);
   const line = (s: string) => b.push(...encode(s), 0x0a);
   for (const r of rows) {
     if (r.k === "hr") line("-".repeat(COLS));
     else if (r.k === "brand") {
-      align(1); size(0x11); // double width and height: 16 columns
+      align(1); size(0x30); // double width and height: 16 columns
       wrap(r.text, COLS / 2).forEach(line);
       size(0); align(0);
     } else if (r.k === "center") {
@@ -78,7 +78,7 @@ export function escpos(rows: Row[]): Uint8Array<ArrayBuffer> {
       bold(false);
     } else {
       bold(!!(r.bold || r.total));
-      if (r.total) size(0x01); // double height only, so it keeps 32 columns
+      if (r.total) size(0x18); // bold, double height only, so it keeps 32 columns
       columns(r.left, r.right).forEach(line);
       size(0); bold(false);
     }
