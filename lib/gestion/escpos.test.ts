@@ -25,5 +25,5 @@ test("French accents in code page 1252, unknown characters as ?", () => {
 test("starts with reset and ends with a paper feed", () => {
   const bytes = escpos([{ k: "hr" }]);
   assert.deepEqual([...bytes.slice(0, 2)], [0x1b, 0x40]);
-  assert.deepEqual([...bytes.slice(-3)], [0x1b, 0x64, 4]);
+  assert.deepEqual([...bytes.slice(-3)], [0x1b, 0x64, 8]);
 });
