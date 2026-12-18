@@ -4,7 +4,7 @@ import { dayLabel, mad, qty, longDayLabel } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
 import { getLang, getT } from "@/lib/gestion/lang";
 import type { SaleRow } from "@/lib/gestion/queries";
-import { deleteSale, setOrderPaid } from "../../actions";
+import { deleteSale, deleteWholeSale, setOrderPaid } from "../../actions";
 import { ActionButton } from "../../_components/forms";
 import { Paid } from "../../_components/ui";
 
@@ -153,6 +153,16 @@ export async function OrdersTable({ rows, isAdmin, byDay = false }: { rows: Sale
                         {t.common.unpay}
                       </ActionButton>
                     )
+                  )}
+                  {isAdmin && !first.invoice_no && (
+                    <ActionButton
+                      action={deleteWholeSale}
+                      fields={{ order_no: no }}
+                      confirm={fill(t.orders.confirmDeleteSale, { no })}
+                      className="g-btn g-btn-ghost g-btn-sm g-link-danger ms-2"
+                    >
+                      {t.common.delete}
+                    </ActionButton>
                   )}
                 </td>
               </tr>

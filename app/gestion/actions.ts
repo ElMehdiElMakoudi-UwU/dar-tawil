@@ -310,6 +310,31 @@ export async function deleteSale(_: FormState, fd: FormData): Promise<FormState>
   });
 }
 
+/** A whole sale, its lines and the money received on it; stock comes back. Admin only. */
+export async function deleteWholeSale(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireAdmin();
+  const no = text(fd, "order_no", { required: true })!;
+  return handle(async (t) => {
+    await sql.begin(async (tx) => {
+      const lines = await tx<{ id: number }[]>`select id from sales where order_no = ${no} for update`;
+      if (!lines.length) throw new InputError("missing");
+      await assertChangeable(tx, no);
+      // A delivered order's sale goes by moving the order back, so the two stay in step.
+      const [order] = await tx<{ no: string }[]>`select no from orders where sale_no = ${no}`;
+      if (order) throw new InputError("fromOrder", { no: order.no });
+      const [s] = await tx<{ date: string; total: number; lines: number }[]>`
+        select min(date) as date, round(sum(qty * unit_price * (1 - discount_pct / 100)), 2) as total, count(*)::int as lines
+        from sales where order_no = ${no}
+      `;
+      await audit(tx, user.id, "sale_deleted", no, s);
+      await tx`delete from sales where order_no = ${no}`;
+      await tx`delete from sale_payments where order_no = ${no}`;
+    });
+    refresh();
+    return t.ok.deleted;
+  });
+}
+
 /* ── returns, payments on account, invoices ───────────────────────── */
 
 /**
