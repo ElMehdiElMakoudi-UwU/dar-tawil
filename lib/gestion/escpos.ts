@@ -83,6 +83,6 @@ export function escpos(rows: Row[]): Uint8Array<ArrayBuffer> {
       size(0); bold(false);
     }
   }
-  b.push(ESC, 0x64, 8); // feed the last line past the tear bar (~30 mm)
+  b.push(ESC, 0x64, 4); // feed the last line past the tear bar (~15 mm)
   return Uint8Array.from(b);
 }
