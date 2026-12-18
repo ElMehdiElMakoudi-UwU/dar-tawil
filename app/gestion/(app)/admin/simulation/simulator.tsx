@@ -4,22 +4,16 @@ import { useState, type ReactNode } from "react";
 import { addDays, daysBetween } from "@/lib/gestion/bilan";
 import { dateLabel, mad, pct, qty } from "@/lib/gestion/format";
 import { fill } from "@/lib/gestion/i18n";
+import type { Occasion, OccasionKey } from "@/lib/gestion/occasions";
 import { maxDiscount, roundDiscount, scenario, unitMargin, upliftNeeded, type PromoLine } from "@/lib/gestion/promo";
 import { useLang, useT } from "../../../_components/i18n";
+import { OccasionCalendar } from "./occasion-calendar";
 
 /** An article with its average price and cost per unit, and how many units it sells a day without a promo. */
 export type SimProduct = { id: number; name: string; unit: string; price: number; cost: number; perDay: number };
 
-/** The yearly events, as MM-DD windows. */
-const events = { newYear: ["12-20", "12-31"], valentine: ["02-07", "02-14"], womensDay: ["03-01", "03-08"] } as const;
-type EventKey = keyof typeof events;
-
-/** The next time an event's window comes round (this year's if it hasn't ended yet). */
-function nextWindow(key: EventKey, today: string) {
-  const [start, end] = events[key];
-  const y = Number(today.slice(0, 4)) + (`${today.slice(0, 4)}-${end}` < today ? 1 : 0);
-  return { from: `${y}-${start}`, to: `${y}-${end}` };
-}
+/** An occasion's next buying window, and last year's. */
+type SimOccasion = Occasion & { lastFrom: string; lastTo: string };
 
 /** The same date a year earlier (29 February falls back to the 28th). */
 const yearBefore = (d: string) => `${Number(d.slice(0, 4)) - 1}-${d.slice(5) === "02-29" ? "02-28" : d.slice(5)}`;
@@ -37,12 +31,15 @@ const GRID_UPLIFTS = [0, 0.1, 0.2, 0.3, 0.5, 0.75, 1];
 
 export function Simulator({
   products,
+  occasions,
   variableRate: v,
   daily,
   today,
   paceDays,
 }: {
   products: SimProduct[];
+  /** In date order, the first one open now or coming up soonest. */
+  occasions: SimOccasion[];
   variableRate: number;
   daily: { date: string; revenue: number }[];
   today: string;
@@ -52,19 +49,18 @@ export function Simulator({
   const lang = useLang();
   const s = t.sim;
 
-  // Start on the event coming up soonest.
-  const [event, setEvent] = useState<EventKey | "custom">(
-    () => (Object.keys(events) as EventKey[]).sort((a, b) => (nextWindow(a, today).from < nextWindow(b, today).from ? -1 : 1))[0],
-  );
-  const [range, setRange] = useState(() => nextWindow(event as EventKey, today));
+  const [event, setEvent] = useState<OccasionKey | "custom">(occasions[0]?.key ?? "custom");
+  const [range, setRange] = useState(() => ({ from: occasions[0]?.from ?? today, to: occasions[0]?.to ?? today }));
   const [discount, setDiscount] = useState("15");
   const [uplift, setUplift] = useState("20");
   const [extra, setExtra] = useState("");
   const [picked, setPicked] = useState(() => new Set(products.filter((p) => p.perDay > 0).map((p) => p.id)));
 
-  const pickEvent = (e: EventKey | "custom") => {
+  const occasion = occasions.find((o) => o.key === event);
+  const pickEvent = (e: OccasionKey | "custom") => {
     setEvent(e);
-    if (e !== "custom") setRange(nextWindow(e, today));
+    const o = occasions.find((x) => x.key === e);
+    if (o) setRange({ from: o.from, to: o.to });
   };
   const toggle = (id: number) =>
     setPicked((old) => {
@@ -104,12 +100,12 @@ export function Simulator({
   }
   const suggested = roundDiscount(payable);
 
-  // Last year's same window against the weeks before it.
-  const lyFrom = from ? yearBefore(from) : "";
-  const lyTo = to ? yearBefore(to) : "";
+  // Last year's same occasion (Islamic feasts move ~11 days a year), or same dates, against the weeks before it.
+  const lyFrom = occasion ? occasion.lastFrom : from ? yearBefore(from) : "";
+  const lyTo = occasion ? occasion.lastTo : to ? yearBefore(to) : "";
   const paceFrom = lyFrom ? addDays(lyFrom, -paceDays) : "";
   const sumOf = (a: string, b: string) => daily.reduce((x, r) => (r.date >= a && r.date <= b ? x + r.revenue : x), 0);
-  const lyPerDay = days ? sumOf(lyFrom, lyTo) / daysBetween(lyFrom, lyTo) : 0;
+  const lyPerDay = lyFrom && lyTo >= lyFrom ? sumOf(lyFrom, lyTo) / daysBetween(lyFrom, lyTo) : 0;
   const normalPerDay = paceFrom ? sumOf(paceFrom, addDays(lyFrom, -1)) / paceDays : 0;
   // Only compare when the till was already in use most of those weeks.
   const known = daily.length > 0 && daily[0].date <= addDays(paceFrom || today, 7);
@@ -120,15 +116,17 @@ export function Simulator({
 
   return (
     <>
+      <OccasionCalendar occasions={occasions} today={today} selected={event} onSelect={pickEvent} />
+
       <div className="g-panel mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label={s.event}>
-          <select className="g-input" value={event} onChange={(e) => pickEvent(e.target.value as EventKey | "custom")}>
-            {(Object.keys(events) as EventKey[]).map((k) => (
-              <option key={k} value={k}>
-                {s.events[k]}
+          <select className="g-input" value={event} onChange={(e) => pickEvent(e.target.value as OccasionKey | "custom")}>
+            {occasions.map((o) => (
+              <option key={o.key} value={o.key}>
+                {s.occasions[o.key].name}
               </option>
             ))}
-            <option value="custom">{s.events.custom}</option>
+            <option value="custom">{s.custom}</option>
           </select>
         </Field>
         <Field label={s.from}>

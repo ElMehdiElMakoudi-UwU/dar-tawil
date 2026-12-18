@@ -4,6 +4,7 @@ import { addDays } from "@/lib/gestion/bilan";
 import { chargeTotals } from "@/lib/gestion/charges";
 import { today } from "@/lib/gestion/format";
 import { getT } from "@/lib/gestion/lang";
+import { upcomingOccasions } from "@/lib/gestion/occasions";
 import { getCharges, getDailyRevenue, getMarginProducts } from "@/lib/gestion/queries";
 import { PageHeader } from "../../../_components/ui";
 import { Simulator, type SimProduct } from "./simulator";
@@ -48,7 +49,7 @@ export default async function SimulationPage() {
   return (
     <>
       <PageHeader title={t.nav.simulation} sub={t.sim.sub} />
-      <Simulator products={items} variableRate={chargeTotals(charges).variableRate} daily={daily} today={now} paceDays={PACE_DAYS} />
+      <Simulator products={items} occasions={upcomingOccasions(now)} variableRate={chargeTotals(charges).variableRate} daily={daily} today={now} paceDays={PACE_DAYS} />
     </>
   );
 }

@@ -7,6 +7,8 @@
  * accept the same format, and it is what the tills and invoices print.
  */
 
+import type { OccasionKey } from "./occasions";
+
 export const langs = ["fr", "ar"] as const;
 export type Lang = (typeof langs)[number];
 export const defaultLang: Lang = "fr";
@@ -1437,7 +1439,30 @@ const fr = {
   sim: {
     sub: "Simulez une promo (Nouvel an, Saint-Valentin…) avant de la lancer : ce que coûte la remise, combien il faut vendre en plus pour la rembourser, et ce que rapporte chaque scénario.",
     event: "Événement",
-    events: { newYear: "Nouvel an", valentine: "Saint-Valentin", womensDay: "Journée de la femme", custom: "Dates libres" },
+    custom: "Dates libres",
+    calendarTitle: "Calendrier des occasions",
+    calendarSub: "Toutes les dates de l’année où l’on offre chocolats et dattes. En couleur pleine : le jour de l’occasion ; en teinte : la période où les clients achètent. Cliquez sur une occasion pour la simuler.",
+    windowText: "Période d’achat : du {from} au {to}",
+    prepare: "À préparer :",
+    inDays: "dans {n} j",
+    ongoing: "en cours",
+    isToday: "aujourd’hui",
+    hijriNote: "Date selon le calendrier hégirien Umm al-Qura : elle peut avancer ou reculer d’un jour selon l’observation du croissant au Maroc.",
+    occasions: {
+      newYear: { name: "Nouvel an", tip: "Préparez des coffrets festifs (or, rouge, étoiles) et des plateaux de bonbons pour les réveillons. Pensez aux cadeaux d’entreprise : proposez des coffrets au logo du client dès début décembre." },
+      yennayer: { name: "Nouvel an amazigh", tip: "Coffrets aux couleurs amazighes avec dattes, amandes et fruits secs ; mettez en avant les produits du terroir et les assortiments à partager en famille." },
+      valentine: { name: "Saint-Valentin", tip: "Coffrets en forme de cœur, tons rouge et rose, chocolats en duo et dattes fourrées en boîtes pour deux. Ajoutez une carte message personnalisée et proposez la livraison le 14." },
+      womensDay: { name: "Journée de la femme", tip: "Petits coffrets élégants et fleuris, faciles à offrir au bureau ; proposez des prix par lot aux entreprises et administrations." },
+      ramadan: { name: "Ramadan", tip: "La grande saison des dattes : constituez le stock avant le début, mettez en avant Majhoul, Boufeggous et Deglet Nour en vrac et en boîtes, et des plateaux pour le ftour et les invitations." },
+      eidFitr: { name: "Aïd al-Fitr", tip: "Coffrets et plateaux de bonbons et de dattes fourrées pour les visites familiales. Les commandes arrivent pendant les 10 derniers jours de Ramadan : ouvrez les précommandes tôt." },
+      mothersDay: { name: "Fête des mères", tip: "Préparez des coffrets thème fleurs et tons pastel pour l’occasion de la fête des mères, avec une carte « Pour maman » ; mettez-les en vitrine une semaine avant et proposez la livraison le jour même." },
+      fathersDay: { name: "Fête des pères", tip: "Coffrets sobres (brun, noir, doré), chocolats noirs et dattes premium ; mettez-les en avant une semaine avant." },
+      eidAdha: { name: "Aïd al-Adha", tip: "Plateaux de dattes et de bonbons pour recevoir la famille ; livrez les commandes avant les jours de fête et prévoyez la fermeture." },
+      hijriNewYear: { name: "Nouvel an de l’Hégire", tip: "Petits coffrets de dattes et de bonbons à offrir en famille, à prix doux." },
+      achoura: { name: "Achoura", tip: "Saison de la « fakia » : dattes, fruits secs et noix en vrac et en sachets ; préparez des assortiments prêts à offrir aux enfants et aux familles." },
+      mawlid: { name: "Mawlid", tip: "Plateaux de bonbons et de dattes fourrées pour les réceptions familiales ; prenez les commandes une semaine à l’avance." },
+      weddings: { name: "Saison des mariages", tip: "Plateaux de présentation, dattes fourrées et bonbons pour les mariages, fiançailles et soirées henné ; faites des devis selon le nombre d’invités et prenez les commandes plusieurs semaines à l’avance." },
+    } as Record<OccasionKey, { name: string; tip: string }>,
     from: "Du",
     to: "Au",
     days: "{n} jour(s) de promo",
@@ -2981,7 +3006,30 @@ const ar: Dict = {
   sim: {
     sub: "حاكِ العرض (رأس السنة، عيد الحب…) قبل إطلاقه: كم يكلف التخفيض، كم يجب أن تبيع زيادةً لتعويضه، وماذا يربح كل سيناريو.",
     event: "المناسبة",
-    events: { newYear: "رأس السنة", valentine: "عيد الحب", womensDay: "اليوم العالمي للمرأة", custom: "تواريخ حرة" },
+    custom: "تواريخ حرة",
+    calendarTitle: "رزنامة المناسبات",
+    calendarSub: "كل تواريخ السنة التي تُهدى فيها الشوكولاتة والتمور. باللون الكامل: يوم المناسبة؛ باللون الفاتح: الفترة التي يشتري فيها الزبائن. اضغط على مناسبة لمحاكاتها.",
+    windowText: "فترة الشراء: من {from} إلى {to}",
+    prepare: "للتحضير:",
+    inDays: "بعد {n} يوم",
+    ongoing: "جارية",
+    isToday: "اليوم",
+    hijriNote: "التاريخ حسب تقويم أم القرى الهجري: قد يتقدم أو يتأخر بيوم حسب رؤية الهلال في المغرب.",
+    occasions: {
+      newYear: { name: "رأس السنة", tip: "حضّر علب هدايا احتفالية (ذهبي، أحمر، نجوم) وأطباق حلويات للسهرات. فكّر في هدايا الشركات: اقترح علباً بشعار الزبون منذ بداية دجنبر." },
+      yennayer: { name: "رأس السنة الأمازيغية", tip: "علب بألوان أمازيغية مع التمور واللوز والفواكه الجافة؛ أبرز منتجات الأرض والتشكيلات العائلية." },
+      valentine: { name: "عيد الحب", tip: "علب على شكل قلب بالأحمر والوردي، شوكولاتة لشخصين وتمور محشوة في علب ثنائية. أضف بطاقة رسالة شخصية واقترح التوصيل يوم 14." },
+      womensDay: { name: "اليوم العالمي للمرأة", tip: "علب صغيرة أنيقة ومزهرة سهلة الإهداء في العمل؛ اقترح أثمنة بالجملة للشركات والإدارات." },
+      ramadan: { name: "رمضان", tip: "موسم التمور الكبير: كوّن المخزون قبل البداية، أبرز المجهول وبوفقوس ودقلة نور بالميزان وفي علب، وأطباقاً للفطور والعزائم." },
+      eidFitr: { name: "عيد الفطر", tip: "علب وأطباق حلويات وتمور محشوة لزيارات العائلة. الطلبات تصل في العشر الأواخر من رمضان: افتح الطلبات المسبقة مبكراً." },
+      mothersDay: { name: "عيد الأم", tip: "حضّر علب هدايا بموضوع الورود وألوان فاتحة بمناسبة عيد الأم، مع بطاقة «إلى أمي»؛ اعرضها في الواجهة قبل أسبوع واقترح التوصيل في نفس اليوم." },
+      fathersDay: { name: "عيد الأب", tip: "علب رصينة (بني، أسود، ذهبي)، شوكولاتة سوداء وتمور ممتازة؛ أبرزها قبل أسبوع." },
+      eidAdha: { name: "عيد الأضحى", tip: "أطباق تمور وحلويات لاستقبال العائلة؛ سلّم الطلبات قبل أيام العيد وخطط للإغلاق." },
+      hijriNewYear: { name: "رأس السنة الهجرية", tip: "علب صغيرة من التمور والحلويات للإهداء العائلي بأثمنة مناسبة." },
+      achoura: { name: "عاشوراء", tip: "موسم «الفاكية»: تمور وفواكه جافة وجوز بالميزان وفي أكياس؛ حضّر تشكيلات جاهزة للإهداء للأطفال والعائلات." },
+      mawlid: { name: "المولد النبوي", tip: "أطباق حلويات وتمور محشوة للاستقبالات العائلية؛ خذ الطلبات قبل أسبوع." },
+      weddings: { name: "موسم الأعراس", tip: "أطباق تقديم وتمور محشوة وحلويات للأعراس والخطوبة وليالي الحناء؛ قدّم عروض أثمنة حسب عدد الضيوف وخذ الطلبات قبل أسابيع." },
+    } as Record<OccasionKey, { name: string; tip: string }>,
     from: "من",
     to: "إلى",
     days: "{n} يوم من العرض",
