@@ -53,6 +53,10 @@ export async function printOnRoll(bytesUrl: string, ask: boolean): Promise<boole
     return true;
   } catch (e) {
     console.error("Roll printer:", e);
+    // On a click, say why before the browser print shows up; a cancelled picker needs no word.
+    if (ask && !(e instanceof DOMException && e.name === "NotFoundError")) {
+      alert(`Imprimante ticket (port COM) : ${e instanceof Error ? e.message : e}\nImpression par le navigateur à la place.`);
+    }
     return false;
   }
 }
