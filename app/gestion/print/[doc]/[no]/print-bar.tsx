@@ -1,21 +1,25 @@
 "use client";
 
 import { useEffect } from "react";
+import { printOnRoll } from "@/lib/gestion/roll-printer";
 
-/** Print and close buttons, hidden on paper. `auto` opens the print dialog straight away (?print=1). */
-export function PrintBar({ auto }: { auto: boolean }) {
-  useEffect(() => {
-    if (!auto) return;
+/**
+ * Print and close buttons, hidden on paper. `auto` prints straight away (?print=1).
+ * A ticket (`roll` set) goes to the roll printer's COM port when there is one.
+ */
+export function PrintBar({ auto, roll }: { auto: boolean; roll?: string }) {
+  const print = async (ask: boolean) => {
+    if (roll && (await printOnRoll(roll, ask))) return;
     // Wait for the web fonts, or the first print can come out in the fallback face.
-    let gone = false;
-    document.fonts.ready.then(() => !gone && window.print());
-    return () => {
-      gone = true;
-    };
-  }, [auto]);
+    await document.fonts.ready;
+    window.print();
+  };
+  useEffect(() => {
+    if (auto) print(false);
+  }, [auto]); // print once on load, not again when `print` is remade
   return (
     <nav className="p-bar">
-      <button type="button" className="g-btn" onClick={() => window.print()}>
+      <button type="button" className="g-btn" onClick={() => print(true)}>
         Imprimer
       </button>
       <button type="button" className="g-btn g-btn-ghost" onClick={() => window.close()}>

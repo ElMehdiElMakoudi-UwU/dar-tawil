@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/gestion/auth";
 import { dateLabel, mad, qty } from "@/lib/gestion/format";
 import { getBusiness, getSale, type Business, type Sale } from "@/lib/gestion/queries";
+import { receiptRows } from "@/lib/gestion/receipt";
+import { ticketBytesUrl } from "@/lib/gestion/roll-printer";
 import { amountInWords } from "@/lib/gestion/words";
 import { PrintBar, ReceiptPage } from "./print-bar";
 import "../../print.css";
@@ -39,7 +41,7 @@ export default async function PrintPage({ params, searchParams }: PageProps<"/ge
 
   return (
     <div className={`p-doc p-${doc}${embed ? " p-embed" : ""}`} lang="fr" dir="ltr">
-      {!embed && <PrintBar auto={auto} />}
+      {!embed && <PrintBar auto={auto} roll={doc === "receipt" ? ticketBytesUrl(sale.no, given) : undefined} />}
       {doc === "receipt" && <ReceiptPage />}
       {doc === "receipt" ? (
         <Receipt sale={sale} b={business} given={given} />
@@ -51,102 +53,24 @@ export default async function PrintPage({ params, searchParams }: PageProps<"/ge
 }
 
 const vatRate = (b: Business) => Number(b.vat_rate) || 0;
-const time = (d: Date) =>
-  new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", hour: "2-digit", minute: "2-digit" }).format(d);
-
-/** The ticket's payment line in French, whatever the list entry is called. */
-const PAYMENT_FR: [RegExp, string][] = [
-  [/delivery|livraison/i, "Paiement à la livraison"],
-  [/cash|esp[eè]ce|نقد/i, "Espèces"],
-  [/card|carte/i, "Carte bancaire"],
-  [/transfer|virement/i, "Virement"],
-  [/cheque|chèque/i, "Chèque"],
-];
-const paymentFr = (p: string) => PAYMENT_FR.find(([re]) => re.test(p))?.[1] ?? p;
 
 function Receipt({ sale, b, given }: { sale: Sale; b: Business; given: number }) {
-  const isReturn = !!sale.return_of_no;
-  const total = Math.abs(sale.total);
-  const isCash = !!sale.payment && /cash|esp[eè]ce|نقد/i.test(sale.payment) && !/delivery|livraison/i.test(sale.payment);
-  const showChange = !isReturn && sale.paid && isCash && given >= total - 0.005;
-  const onAccount = !isReturn && !sale.paid && !sale.payment;
-  // The haggled remise sits inside every line's discount; show the lines without it, then the remise once.
-  const keep = sale.rebate && !isReturn ? 1 - sale.rebate.amount / sale.rebate.subtotal : 1;
   return (
     <article className="p-sheet">
-      <header className="p-center">
-        <p className="p-brand">{b.business_name || "Dar Tawil"}</p>
-        {b.address && <p>{b.address}</p>}
-        {b.city && <p>{b.city}</p>}
-        {b.phone && <p>Tél. {b.phone}</p>}
-        {b.ice && <p>ICE {b.ice}</p>}
-      </header>
-      <hr />
-      <p className="p-center p-strong">
-        {isReturn ? `AVOIR ${sale.no}` : `TICKET ${sale.no}`}
-      </p>
-      {isReturn && <p className="p-center">sur la vente {sale.return_of_no}</p>}
-      <p className="p-row">
-        <span>{dateLabel(sale.date, "fr")}</span>
-        <span>{time(sale.created_at)}</span>
-      </p>
-      {sale.customer && (
-        <p>
-          Client : {sale.customer}
-          {sale.phone && ` · ${sale.phone}`}
-        </p>
-      )}
-      {sale.created_by && <p>Vendeur : {sale.created_by}</p>}
-      <hr />
-      <ul className="p-lines">
-        {sale.lines.map((l) => (
-          <li key={l.id}>
-            <p className="p-item">{l.product}</p>
-            <p className="p-row">
-              <span>
-                {qty(Math.abs(l.qty))}
-                {l.unit !== "U" && ` ${l.unit}`} × {mad(l.unit_price)}
-                {l.discount_pct / 100 > 1 - keep + 1e-6 && ` −${qty(100 - (100 - l.discount_pct) / keep)}%`}
-              </span>
-              <span className="p-amount">{mad(Math.abs(l.total) / keep)}</span>
-            </p>
-          </li>
-        ))}
-      </ul>
-      <hr />
-      <p className="p-small">{sale.lines.length} article{sale.lines.length > 1 ? "s" : ""}</p>
-      {keep < 1 && (
-        <>
-          <p className="p-row"><span>Sous-total</span><span>{mad(sale.rebate!.subtotal)}</span></p>
-          <p className="p-row"><span>Remise</span><span>−{mad(sale.rebate!.amount)}</span></p>
-        </>
-      )}
-      <p className="p-row p-total">
-        <span>{isReturn ? "REMBOURSÉ" : "TOTAL"}</span>
-        <span>{mad(total)} MAD</span>
-      </p>
-      {vatRate(b) > 0 && (
-        <p className="p-row p-small">
-          <span>dont TVA {qty(vatRate(b))} %</span>
-          <span>{mad(Math.abs(sale.total) - Math.abs(sale.total) / (1 + vatRate(b) / 100))}</span>
-        </p>
-      )}
-      {sale.payment && <p className="p-row"><span>Paiement</span><span>{paymentFr(sale.payment)}</span></p>}
-      {onAccount && <p className="p-row"><span>Paiement</span><span>Compte client</span></p>}
-      {showChange && (
-        <>
-          <p className="p-row"><span>Espèces reçues</span><span>{mad(given)}</span></p>
-          <p className="p-row p-strong"><span>Monnaie rendue</span><span>{mad(given - total)}</span></p>
-        </>
-      )}
-      {!isReturn && !sale.paid && (
-        <>
-          {sale.received > 0 && <p className="p-row"><span>Déjà réglé</span><span>{mad(sale.received)}</span></p>}
-          <p className="p-row p-strong"><span>Reste à payer</span><span>{mad(sale.owed)}</span></p>
-        </>
-      )}
-      <hr />
-      <p className="p-center p-thanks">{b.receipt_footer || "Merci de votre visite !"}</p>
+      {receiptRows(sale, b, given).map((r, i) => {
+        const bold = "bold" in r && r.bold ? " p-strong" : "";
+        const cls = "cls" in r && r.cls ? ` ${r.cls}` : "";
+        if (r.k === "hr") return <hr key={i} />;
+        if (r.k === "brand") return <p key={i} className="p-center p-brand">{r.text}</p>;
+        if (r.k === "center") return <p key={i} className={`p-center${bold}${cls}`}>{r.text}</p>;
+        if (r.k === "text") return <p key={i} className={(bold + cls).trim() || undefined}>{r.text}</p>;
+        return (
+          <p key={i} className={`p-row${bold}${cls}`}>
+            <span>{r.left}</span>
+            <span className={r.rightCls}>{r.right}</span>
+          </p>
+        );
+      })}
     </article>
   );
 }

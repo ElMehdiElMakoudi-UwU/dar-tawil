@@ -7,6 +7,7 @@ import { dealTotal, formatDeals, type Deal } from "@/lib/deals";
 import { addTillExpense, createSale, deleteTillExpense, quickCustomer, saveCount } from "../../actions";
 import { ActionButton, ActionForm, Message, Submit } from "../../_components/forms";
 import { useLang, useT } from "../../_components/i18n";
+import { printOnRoll, ticketBytesUrl } from "@/lib/gestion/roll-printer";
 
 type Product = {
   id: number; sku: string; name: string; category: string | null; price: number; in_stock: number; unit: string;
@@ -590,7 +591,7 @@ export function Till({
         {receipt && !lines.length && (
           <div className="g-till-foot">
             {receipt.no && (
-              <button type="button" className="g-btn g-btn-ghost g-till-big" onClick={() => ticketRef.current?.print()}>
+              <button type="button" className="g-btn g-btn-ghost g-till-big" onClick={() => ticketRef.current?.print(true)}>
                 🖨 {t.sale.printReceipt}
               </button>
             )}
@@ -1054,7 +1055,7 @@ function CustomerPicker({
   );
 }
 
-type TicketHandle = { print: () => void };
+type TicketHandle = { print: (ask?: boolean) => void };
 
 /**
  * The real ticket, as it will print, shown in the basket column. It is the
@@ -1080,14 +1081,16 @@ function TicketPreview({
   const loaded = useRef<() => void>(() => {});
   if (!ready.current) ready.current = new Promise((r) => (loaded.current = r));
 
-  const print = () =>
-    ready.current!.then(async () => {
+  const print = async (ask = false) => {
+    if (await printOnRoll(ticketBytesUrl(no, given), ask)) return;
+    return ready.current!.then(async () => {
       const win = frame.current?.contentWindow;
       if (!win) return;
       await win.document.fonts.ready;
       win.focus();
       win.print();
     });
+  };
   useImperativeHandle(ref, () => ({ print }));
 
   const src = `/gestion/print/receipt/${encodeURIComponent(no)}?embed=1${given != null ? `&given=${given}` : ""}`;

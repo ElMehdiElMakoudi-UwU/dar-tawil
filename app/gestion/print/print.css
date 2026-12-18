@@ -58,7 +58,7 @@
 .p-receipt .p-row > :last-child { margin-inline-start: auto; white-space: nowrap; }
 .p-receipt .p-brand { font-size: 1.5em; font-weight: 400; line-height: 1.15; margin-bottom: 0.2rem; }
 .p-receipt hr { border-top-width: 1.5px; margin: 0.45rem 0; }
-.p-receipt .p-lines li + li { margin-top: 0.3rem; }
+.p-receipt .p-row + .p-item { margin-top: 0.3rem; }
 .p-receipt .p-item { font-weight: 600; }
 .p-receipt .p-amount { font-weight: 600; }
 .p-receipt .p-total {
