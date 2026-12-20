@@ -881,7 +881,9 @@ function Keypad({ value, onChange, onDone }: { value: string; onChange: (v: stri
   const t = useT();
   const [fresh, setFresh] = useState(true);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.scrollIntoView({ block: "nearest" }), []);
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   const press = (k: string) => {
     const v = fresh ? "" : value;
     setFresh(false);
